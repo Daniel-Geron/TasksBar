@@ -50,6 +50,9 @@ namespace TasksBar
 
         public bool EnableStreamDeck { get; set; } = false;
 
+        // Show the next task inside the Windows taskbar, next to the system tray. See Services/TaskbarWidget.cs
+        public bool ShowInTaskbar { get; set; } = false;
+
         // Optional sounds for the task completion circle
         public bool EnableHoverSound { get; set; } = false;
         public string HoverSoundPath { get; set; } = "";

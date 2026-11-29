@@ -71,6 +71,7 @@ namespace TasksBar
           
 
             MyTasks = new ObservableCollection<TaskItem>();
+            MyTasks.CollectionChanged += (s, e) => QueueTaskbarUpdate();
             TasksListView.ItemsSource = MyTasks;
 
             // Drag tasks to reorder them. New (unsaved) and completed tasks stay put.
@@ -101,6 +102,7 @@ namespace TasksBar
                 }
 
                 Services.HotkeyManager.Initialize();
+                ApplyTaskbarWidget();
 
                 if (Services.Sync.TaskSync.IsEnabled)
                 {
@@ -151,6 +153,8 @@ namespace TasksBar
         }
         private async void OnTaskPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            if (e.PropertyName == nameof(TaskItem.Title) || e.PropertyName == nameof(TaskItem.IsCompleted)) QueueTaskbarUpdate();
+
             // 1. Check if the sender is actually a TaskItem
             if (sender is TaskItem taskItem)
             {
@@ -171,7 +175,7 @@ namespace TasksBar
             _trayMenu.Items.Add(CreateExitTrayItem());
 
             // Handle Left-Click to toggle the window, Right-Click for the themed list menu
-            _trayIcon.MouseClick += async (s, e) =>
+            _trayIcon.MouseClick += (s, e) =>
             {
                 if (e.Button == System.Windows.Forms.MouseButtons.Right)
                 {
@@ -179,19 +183,60 @@ namespace TasksBar
                 }
                 else if (e.Button == System.Windows.Forms.MouseButtons.Left)
                 {
-                    if (this.IsVisible && this.Opacity > 0)
-                    {
-                        PlaySlideOutAnimation();
-                    }
-                    else
-                    {
-                        this.Show();
-                        this.Activate();
-                        this.Focus();
-                        PlaySlideAnimation();
-                    }
+                    ToggleFlyout();
                 }
             };
+
+            // The same for TasksBar's widget in the taskbar, when it's switched on
+            Services.TaskbarWidget.Clicked += ToggleFlyout;
+            Services.TaskbarWidget.RightClicked += ShowTrayMenu;
+        }
+
+        private void ToggleFlyout()
+        {
+            if (this.IsVisible && this.Opacity > 0)
+            {
+                PlaySlideOutAnimation();
+            }
+            else
+            {
+                this.Show();
+                this.Activate();
+                this.Focus();
+                PlaySlideAnimation();
+            }
+        }
+
+        // --- TASKBAR WIDGET ---
+
+        private bool _taskbarUpdateQueued;
+
+        // Batches changes (a whole list loading fires one event per task) into one update
+        private void QueueTaskbarUpdate()
+        {
+            if (_taskbarUpdateQueued) return;
+            _taskbarUpdateQueued = true;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _taskbarUpdateQueued = false;
+                if (!AppConfig.Settings.ShowInTaskbar) return;
+
+                var open = MyTasks.Where(t => !t.IsCompleted && !string.IsNullOrWhiteSpace(t.Title)).ToList();
+                if (open.Count == 0)
+                {
+                    Services.TaskbarWidget.SetContent("All done!", "No tasks left");
+                    return;
+                }
+                string next = (open.FirstOrDefault(t => t.ParentId == null) ?? open[0]).Title.Trim();
+                Services.TaskbarWidget.SetContent(next, open.Count == 1 ? "1 task left" : $"{open.Count} tasks left");
+            }), System.Windows.Threading.DispatcherPriority.Background);
+        }
+
+        /// <summary>Shows or removes the taskbar widget to match the setting (called from Settings too).</summary>
+        public void ApplyTaskbarWidget()
+        {
+            Services.TaskbarWidget.Apply();
+            QueueTaskbarUpdate();
         }
 
         // The tray menu is a WPF ContextMenu (instead of a WinForms one) so it uses the same

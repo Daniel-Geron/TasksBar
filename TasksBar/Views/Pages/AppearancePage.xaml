@@ -68,6 +68,16 @@
             <TextBlock Text="Widget Layout" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 
 
+            <ui:CardControl Icon="{ui:SymbolIcon PanelBottom20}" Margin="0,0,0,4">
+                <ui:CardControl.Header>
+                    <StackPanel Orientation="Vertical">
+                        <TextBlock Text="Show in Taskbar" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
+                        <TextBlock Text="Shows your next task next to the clock. Click it to open TasksBar" FontSize="12" Opacity="0.5" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch x:Name="TaskbarToggle" Click="Setting_Changed" />
+            </ui:CardControl>
+
             <ui:CardControl Icon="{ui:SymbolIcon LockClosed24}" Margin="0,0,0,4">
 
                 <ui:CardControl.Header>

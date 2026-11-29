@@ -1,4 +1,6 @@
-﻿using System.Windows;
+﻿using System.Linq;
+
+using System.Windows;
 
 using System.Windows.Controls;
 
@@ -36,6 +38,8 @@ namespace TasksBar
 
             LockToggle.IsChecked = AppConfig.Settings.IsLocked;
 
+            TaskbarToggle.IsChecked = AppConfig.Settings.ShowInTaskbar;
+
             PositionComboBox.SelectedIndex = (int)AppConfig.Settings.Position;
 
 
@@ -68,6 +72,9 @@ namespace TasksBar
             AppConfig.Settings.IsLocked = LockToggle.IsChecked == true;
 
             AppConfig.Settings.Position = (WidgetPosition)PositionComboBox.SelectedIndex;
+
+            bool taskbarChanged = AppConfig.Settings.ShowInTaskbar != (TaskbarToggle.IsChecked == true);
+            AppConfig.Settings.ShowInTaskbar = TaskbarToggle.IsChecked == true;
 
 
             // Apply Theme instantly
@@ -108,6 +115,9 @@ namespace TasksBar
 
 
             AppConfig.Save();
+
+            if (taskbarChanged)
+                Application.Current.Windows.OfType<TasksFlyoutWindow>().FirstOrDefault()?.ApplyTaskbarWidget();
 
         }
 

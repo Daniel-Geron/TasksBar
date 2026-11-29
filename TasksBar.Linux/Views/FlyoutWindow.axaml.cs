@@ -768,6 +768,51 @@ namespace TasksBar.Linux.Views
 
         // ------------------------------------------------------------------ tray menu
 
+        private NativeMenuItem? _notesTrayItem;
+
+        // "Sticky Notes" submenu: every note (open ones checked), then New and Open all
+        private NativeMenuItem NotesTrayItem()
+        {
+            if (_notesTrayItem != null) return _notesTrayItem;
+
+            var submenu = new NativeMenu();
+            _notesTrayItem = new NativeMenuItem("Sticky Notes") { Menu = submenu };
+            FillNotesTrayMenu(submenu);
+
+            // Refilled as it opens, and when notes open, close or are deleted, so titles stay current
+            submenu.Opening += (s, e) => FillNotesTrayMenu(submenu);
+            StickyNoteWindow.WindowsChanged += () => Dispatcher.UIThread.Post(() => FillNotesTrayMenu(submenu));
+            StickyNoteWindow.NoteDeleted += note => FillNotesTrayMenu(submenu);
+            return _notesTrayItem;
+        }
+
+        private void FillNotesTrayMenu(NativeMenu submenu)
+        {
+            submenu.Items.Clear();
+            foreach (var note in LocalDataManager.ActiveNotes.ToList())
+            {
+                string title = note.DisplayTitle;
+                if (title.Length > 40) title = title.Substring(0, 40) + "…";
+                var item = new NativeMenuItem(title)
+                {
+                    ToggleType = NativeMenuItemToggleType.CheckBox,
+                    IsChecked = StickyNoteWindow.Find(note) != null
+                };
+                item.Click += (s, e) => StickyNoteWindow.ShowNote(note);
+                submenu.Items.Add(item);
+            }
+            if (LocalDataManager.ActiveNotes.Count == 0)
+                submenu.Items.Add(new NativeMenuItem("No sticky notes yet") { IsEnabled = false });
+
+            submenu.Items.Add(new NativeMenuItemSeparator());
+            var newNote = new NativeMenuItem("New sticky note");
+            newNote.Click += (s, e) => StickyNoteWindow.OpenNew(this);
+            submenu.Items.Add(newNote);
+            var openAll = new NativeMenuItem("Open all sticky notes") { IsEnabled = LocalDataManager.ActiveNotes.Count > 0 };
+            openAll.Click += (s, e) => StickyNoteWindow.OpenAll();
+            submenu.Items.Add(openAll);
+        }
+
         public async Task PopulateTrayMenu()
         {
             List<RemoteList>? remoteLists = null;
@@ -806,6 +851,7 @@ namespace TasksBar.Linux.Views
             }
 
             menu.Items.Add(new NativeMenuItemSeparator());
+            menu.Items.Add(NotesTrayItem());
             var exit = new NativeMenuItem("Exit TasksBar");
             exit.Click += (s, e) => (Application.Current as App)?.Quit();
             menu.Items.Add(exit);

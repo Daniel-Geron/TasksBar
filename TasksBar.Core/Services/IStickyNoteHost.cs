@@ -21,7 +21,10 @@ namespace TasksBar.Services
         /// </summary>
         void OpenArrivedNote(StickyNoteModel note, int cascadeIndex);
 
-        /// <summary>The note was deleted elsewhere: close its window if it's open.</summary>
+        /// <summary>Opens the note's window where it was last placed on this device, if it isn't open yet.</summary>
+        void OpenNote(StickyNoteModel note);
+
+        /// <summary>Closes the note's window if it's open (the note was deleted elsewhere, or no longer opens at startup).</summary>
         void CloseNote(StickyNoteModel note);
     }
 }

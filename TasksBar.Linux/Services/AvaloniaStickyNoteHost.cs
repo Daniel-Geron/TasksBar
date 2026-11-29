@@ -26,6 +26,11 @@ namespace TasksBar.Linux.Services
             window.CascadeFromTopRight(cascadeIndex);
         }
 
+        public void OpenNote(StickyNoteModel note)
+        {
+            if (StickyNoteWindow.Find(note) == null) new StickyNoteWindow(note).Show();
+        }
+
         public void CloseNote(StickyNoteModel note) => StickyNoteWindow.Find(note)?.Close();
     }
 }

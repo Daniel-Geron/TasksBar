@@ -167,6 +167,7 @@ namespace TasksBar
 
             // Add a default menu instantly so right-click is never broken
             _trayMenu = new System.Windows.Controls.ContextMenu();
+            _trayMenu.Items.Add(_notesTrayItem);
             _trayMenu.Items.Add(CreateExitTrayItem());
 
             // Handle Left-Click to toggle the window, Right-Click for the themed list menu
@@ -203,6 +204,7 @@ namespace TasksBar
         private void ShowTrayMenu()
         {
             if (_trayMenu.IsOpen) _trayMenu.IsOpen = false;
+            FillNotesTrayItem();
 
             _trayMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
             _trayMenu.IsOpen = true;
@@ -224,6 +226,41 @@ namespace TasksBar
                 Icon = new Wpf.Ui.Controls.SymbolIcon(Wpf.Ui.Controls.SymbolRegular.Checkmark16) { Opacity = isSelected ? 1 : 0 },
                 FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal
             };
+        }
+
+        // "Sticky Notes" submenu, filled each time the tray menu opens so it lists the current notes
+        private readonly System.Windows.Controls.MenuItem _notesTrayItem = new System.Windows.Controls.MenuItem
+        {
+            Header = "Sticky Notes",
+            Icon = new Wpf.Ui.Controls.SymbolIcon(Wpf.Ui.Controls.SymbolRegular.Note16)
+        };
+
+        private void FillNotesTrayItem()
+        {
+            _notesTrayItem.Items.Clear();
+            var openNotes = new HashSet<StickyNoteModel>(Application.Current.Windows.OfType<StickyNoteWindow>().Select(w => w.GetModel()));
+
+            foreach (var note in LocalDataManager.ActiveNotes.ToList())
+            {
+                string title = note.DisplayTitle;
+                if (title.Length > 40) title = title.Substring(0, 40) + "…";
+                // Open notes get a check, like the current list does
+                var item = CreateTrayListItem(title, openNotes.Contains(note));
+                item.FontWeight = FontWeights.Normal;
+                item.Click += (s, e) => Services.HotkeyManager.ShowNote(note);
+                _notesTrayItem.Items.Add(item);
+            }
+            if (LocalDataManager.ActiveNotes.Count == 0)
+                _notesTrayItem.Items.Add(new System.Windows.Controls.MenuItem { Header = "No sticky notes yet", IsEnabled = false });
+
+            _notesTrayItem.Items.Add(new System.Windows.Controls.Separator());
+            var newItem = new System.Windows.Controls.MenuItem { Header = "New sticky note", Icon = new Wpf.Ui.Controls.SymbolIcon(Wpf.Ui.Controls.SymbolRegular.NoteAdd16) };
+            newItem.Click += (s, e) => Services.HotkeyManager.OpenNewNote();
+            _notesTrayItem.Items.Add(newItem);
+            var allItem = new System.Windows.Controls.MenuItem { Header = "Open all sticky notes", Icon = new Wpf.Ui.Controls.SymbolIcon(Wpf.Ui.Controls.SymbolRegular.WindowMultiple16) };
+            allItem.Click += (s, e) => Services.HotkeyManager.OpenAllNotes();
+            allItem.IsEnabled = LocalDataManager.ActiveNotes.Count > 0;
+            _notesTrayItem.Items.Add(allItem);
         }
 
         private System.Windows.Controls.MenuItem CreateExitTrayItem()
@@ -1253,6 +1290,7 @@ namespace TasksBar
                 }
 
                 _trayMenu.Items.Add(new System.Windows.Controls.Separator());
+                _trayMenu.Items.Add(_notesTrayItem);
                 _trayMenu.Items.Add(CreateExitTrayItem());
             });
         }

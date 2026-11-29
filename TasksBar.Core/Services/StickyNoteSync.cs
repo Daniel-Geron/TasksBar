@@ -41,6 +41,13 @@ namespace TasksBar.Services
         private static CancellationTokenSource? _pendingPush;
         private static bool _pullLoopStarted;
 
+        // Notes open at startup from this device's saved copy, before the first pull. Until that pull has
+        // run, a changed "open when TasksBar starts" also opens or closes the note, so the setting from
+        // the other device applies at this start instead of the next one.
+        private static bool _firstPullDone;
+        private static readonly DateTime _loadedAt = DateTime.UtcNow;
+        private static readonly TimeSpan StartupWindow = TimeSpan.FromMinutes(2);
+
         /// <summary>The app's note windows. Set once at startup by the Windows or Linux app.</summary>
         public static IStickyNoteHost? Host { get; set; }
         private static readonly TimeSpan PullInterval = TimeSpan.FromMinutes(5);
@@ -114,7 +121,8 @@ namespace TasksBar.Services
                 await FlushPendingDeletesAsync(backend, listId);
                 // Pull first, so notes this device hasn't linked yet (first sync with an account)
                 // are matched to their copy on the server instead of being uploaded twice
-                await PullCoreAsync(backend, listId);
+                try { await PullCoreAsync(backend, listId); }
+                finally { _firstPullDone = true; }
                 await PushDirtyCoreAsync(backend, listId);
             }
             catch (Exception ex)
@@ -421,6 +429,7 @@ namespace TasksBar.Services
 
             bool changed = false;
             int newCount = 0;
+            bool applyStartupSetting = !_firstPullDone && DateTime.UtcNow - _loadedAt < StartupWindow;
 
             foreach (var listed in parents)
             {
@@ -431,6 +440,7 @@ namespace TasksBar.Services
                 // Skip our own last upload, or a local edit that will be uploaded and win
                 bool contentChanged = false;
                 bool isNew = local == null;
+                bool? openedAtStartup = local?.OpenOnStartup;
                 if (local == null || (local.RemoteUpdated != listed.Updated && !local.IsDirty))
                 {
                     var task = await backend.GetTaskAsync(listId, listed.Id);
@@ -499,6 +509,11 @@ namespace TasksBar.Services
                 else
                 {
                     Host?.ReloadNote(local);
+                    if (applyStartupSetting && openedAtStartup.HasValue && openedAtStartup != local.OpenOnStartup)
+                    {
+                        if (local.OpenOnStartup) Host?.OpenNote(local);
+                        else Host?.CloseNote(local);
+                    }
                 }
             }
 

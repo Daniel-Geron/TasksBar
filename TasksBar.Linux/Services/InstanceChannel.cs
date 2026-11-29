@@ -18,10 +18,11 @@ namespace TasksBar.Linux.Services
     {
         public const string NewNote = "--new-note";
         public const string OpenNotes = "--open-notes";
+        public const string NotesList = "--notes-list";
         public const string Toggle = "--toggle";
         public const string Show = "--show";
 
-        public static readonly string[] Commands = { NewNote, OpenNotes, Toggle, Show };
+        public static readonly string[] Commands = { NewNote, OpenNotes, NotesList, Toggle, Show };
 
         private static Socket? _listener;
 

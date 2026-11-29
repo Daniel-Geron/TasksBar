@@ -9,7 +9,7 @@ Terminal=false
 Categories=Utility;Office;
 Keywords=tasks;todo;notes;sticky;google;caldav;
 StartupNotify=false
-Actions=NewNote;OpenNotes;
+Actions=NewNote;OpenNotes;NotesList;
 
 [Desktop Action NewNote]
 Name=New Sticky Note
@@ -18,3 +18,7 @@ Exec=tasksbar --new-note
 [Desktop Action OpenNotes]
 Name=Open All Sticky Notes
 Exec=tasksbar --open-notes
+
+[Desktop Action NotesList]
+Name=Sticky Notes List
+Exec=tasksbar --notes-list

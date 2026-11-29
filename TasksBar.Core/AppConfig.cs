@@ -64,6 +64,7 @@ namespace TasksBar
         // System-wide sticky note shortcuts, e.g. "Ctrl+Alt+N" (empty = off). See Services/HotkeyManager.cs
         public string NewNoteHotkey { get; set; } = "";
         public string OpenAllNotesHotkey { get; set; } = "";
+        public string NotesListHotkey { get; set; } = "";
 
     }
 

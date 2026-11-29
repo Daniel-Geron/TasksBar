@@ -29,9 +29,10 @@ Built with WPF and the modern Windows 11 design language, it lives quietly in yo
   * Write, draw, and paste images (like screenshots) straight into a note, then move, resize and rotate them.
   * Notes sync across your devices through your Google or Tasks.org account, including drawings and images.
   * Give notes a title (or let TasksBar name them after their first line, drawing or images) and rename them from Settings.
-  * Choose which notes open when TasksBar starts, from Settings or from each note's ⋯ menu.
+  * Choose which notes open when TasksBar starts, from Settings or from each note's ⋯ menu. The choice syncs too, so it applies on all your devices.
+  * Open any note from the tray icon's right-click menu (**Sticky Notes**), or from a quick, searchable list of your notes.
   * Drawings use a format shared by the Windows and Linux versions, so a note drawn on one shows up on the other.
-  * System-wide keyboard shortcuts to create a new note or open all notes from any app.
+  * System-wide keyboard shortcuts to create a new note, open all notes, or show the notes list from any app.
 * **Auto-Startup:** Option to register directly with the Windows Registry to launch silently on boot.
 * **Satisfying UX:** Bouncy, custom-built animations for task completion: a glowing check circle, a particle burst, and a celebration toast with confetti and combos when you finish several tasks in a row.
 
@@ -110,7 +111,7 @@ Then start **TasksBar** from your app menu. It lives in the system tray: click t
 ### Linux notes
 * Settings, tasks and notes are kept in `~/.config/TasksBar`. For Google sync, put `credentials.json` there.
 * **Sticky note shortcuts:** on GNOME (including Ubuntu), TasksBar adds them to GNOME's keyboard shortcuts for you, so they work on Wayland too. On other X11 desktops they're registered directly. On KDE Plasma with Wayland, Settings shows the commands to bind in **System Settings → Keyboard → Shortcuts**.
-* **Commands:** `tasksbar --new-note`, `tasksbar --open-notes` and `tasksbar --toggle` act on the running TasksBar, handy for your own shortcuts or scripts. Right-clicking TasksBar in your dock or app menu also offers *New Sticky Note* and *Open All Sticky Notes*.
+* **Commands:** `tasksbar --new-note`, `tasksbar --open-notes`, `tasksbar --notes-list` and `tasksbar --toggle` act on the running TasksBar, handy for your own shortcuts or scripts. Right-clicking TasksBar in your dock or app menu also offers *New Sticky Note*, *Open All Sticky Notes* and *Sticky Notes List*.
 * Sounds are played with `pw-play` (PipeWire) or `paplay` (PulseAudio), which desktop installs already have.
 
 

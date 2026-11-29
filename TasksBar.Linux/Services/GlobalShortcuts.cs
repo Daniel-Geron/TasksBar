@@ -28,6 +28,7 @@ namespace TasksBar.Linux.Services
 
         public const string NewNoteId = "tasksbar-new-note";
         public const string OpenNotesId = "tasksbar-open-notes";
+        public const string NotesListId = "tasksbar-notes-list";
 
         public static Method Current { get; private set; } = Method.Manual;
 
@@ -52,12 +53,13 @@ namespace TasksBar.Linux.Services
             Apply();
         }
 
-        /// <summary>(Re)registers both shortcuts from the current settings.</summary>
+        /// <summary>(Re)registers the shortcuts from the current settings.</summary>
         public static void Apply()
         {
             FailedShortcuts.Clear();
             Register(NewNoteId, "New sticky note", InstanceChannel.NewNote, AppConfig.Settings.NewNoteHotkey);
             Register(OpenNotesId, "Open all sticky notes", InstanceChannel.OpenNotes, AppConfig.Settings.OpenAllNotesHotkey);
+            Register(NotesListId, "Sticky notes list", InstanceChannel.NotesList, AppConfig.Settings.NotesListHotkey);
         }
 
         /// <summary>Releases the shortcuts while one is being recorded, so pressing it records instead of firing.</summary>
@@ -65,6 +67,7 @@ namespace TasksBar.Linux.Services
         {
             Register(NewNoteId, "New sticky note", InstanceChannel.NewNote, "");
             Register(OpenNotesId, "Open all sticky notes", InstanceChannel.OpenNotes, "");
+            Register(NotesListId, "Sticky notes list", InstanceChannel.NotesList, "");
         }
 
         private static void Register(string id, string name, string command, string shortcut)
@@ -88,7 +91,14 @@ namespace TasksBar.Linux.Services
             var app = Avalonia.Application.Current as App;
             if (command == InstanceChannel.NewNote) Views.StickyNoteWindow.OpenNew(app?.Flyout);
             else if (command == InstanceChannel.OpenNotes) Views.StickyNoteWindow.OpenAll();
+            else if (command == InstanceChannel.NotesList) Views.NotesListWindow.Toggle();
         }
+
+        /// <summary>The same shortcut set twice would only work for one of them.</summary>
+        public static bool IsDuplicate(string shortcut) =>
+            !string.IsNullOrEmpty(shortcut) &&
+            new[] { AppConfig.Settings.NewNoteHotkey, AppConfig.Settings.OpenAllNotesHotkey, AppConfig.Settings.NotesListHotkey }
+                .Count(s => s == shortcut) > 1;
 
         // ------------------------------------------------------------------ text format
 

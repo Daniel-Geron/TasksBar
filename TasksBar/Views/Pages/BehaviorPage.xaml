@@ -138,6 +138,22 @@
                 </StackPanel>
             </ui:CardControl>
 
+            <ui:CardControl Icon="{ui:SymbolIcon TextBulletListSquare24}" Margin="0,0,0,4">
+                <ui:CardControl.Header>
+                    <StackPanel Orientation="Vertical">
+                        <TextBlock Text="Sticky Notes List Shortcut" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
+                        <TextBlock Text="Shows a list of your notes to search and open" FontSize="12" Opacity="0.5" />
+                        <TextBlock x:Name="NotesListHotkeyStatus" FontSize="12" Foreground="{DynamicResource SystemFillColorCriticalBrush}" Visibility="Collapsed" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <StackPanel Orientation="Horizontal">
+                    <ui:TextBox x:Name="NotesListHotkeyBox" Width="180" IsReadOnly="True" IsReadOnlyCaretVisible="False" ClearButtonEnabled="False"
+                                PlaceholderText="Click, then press keys" Tag="NotesList"
+                                PreviewKeyDown="HotkeyBox_PreviewKeyDown" GotKeyboardFocus="HotkeyBox_GotKeyboardFocus" LostKeyboardFocus="HotkeyBox_LostKeyboardFocus" />
+                    <ui:Button Icon="{ui:SymbolIcon Dismiss24}" ToolTip="Remove shortcut" Margin="8,0,0,0" Tag="NotesList" Click="ClearHotkey_Click" />
+                </StackPanel>
+            </ui:CardControl>
+
             <ui:CardControl Icon="{ui:SymbolIcon Rocket24}" Margin="0,0,0,4">
                 <ui:CardControl.Header>
                     <StackPanel Orientation="Vertical">

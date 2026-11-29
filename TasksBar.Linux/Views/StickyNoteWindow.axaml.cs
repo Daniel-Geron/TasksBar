@@ -72,6 +72,7 @@ namespace TasksBar.Linux.Views
         private void Wire()
         {
             OpenWindows.Add(this);
+            WindowsChanged?.Invoke();
             Backdrop.Attach(this, Chrome);
 
             NoteTextBox.TextChanged += NoteTextBox_TextChanged;
@@ -401,6 +402,7 @@ namespace TasksBar.Linux.Views
         {
             base.OnClosed(e);
             OpenWindows.Remove(this);
+            WindowsChanged?.Invoke();
             _savePositionTimer.Stop();
 
             // Like the Windows app, give memory back once nothing is showing
@@ -472,6 +474,22 @@ namespace TasksBar.Linux.Views
             }
             foreach (var window in OpenWindows.ToList()) window.Activate();
         }
+
+        /// <summary>Opens one note (or brings it back if it's already open) in front of other apps.</summary>
+        public static void ShowNote(StickyNoteModel note)
+        {
+            var window = Find(note);
+            if (window == null)
+            {
+                window = new StickyNoteWindow(note);
+                window.Show();
+            }
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+
+        /// <summary>Raised when a note window opens or closes (the tray menu shows which notes are open).</summary>
+        public static event Action? WindowsChanged;
 
         /// <summary>Removes a note for good: locally, from the sync service, and closes its window.</summary>
         public static void DeleteNote(StickyNoteModel note)

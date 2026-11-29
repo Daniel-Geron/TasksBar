@@ -171,19 +171,21 @@ namespace TasksBar.Linux.Views.Settings
         private void SetUpShortcuts()
         {
             bool manual = GlobalShortcuts.Current == GlobalShortcuts.Method.Manual;
-            NewNoteCard.IsVisible = OpenAllCard.IsVisible = !manual;
+            NewNoteCard.IsVisible = OpenAllCard.IsVisible = NotesListCard.IsVisible = !manual;
             ManualShortcutsPanel.IsVisible = manual;
             NewNoteCommandBox.Text = GlobalShortcuts.CommandFor(InstanceChannel.NewNote);
             OpenAllCommandBox.Text = GlobalShortcuts.CommandFor(InstanceChannel.OpenNotes);
+            NotesListCommandBox.Text = GlobalShortcuts.CommandFor(InstanceChannel.NotesList);
             if (manual) return;
 
             if (GlobalShortcuts.Current == GlobalShortcuts.Method.Gnome)
             {
                 NewNoteCard.Description = "Works from any app (added to GNOME's keyboard shortcuts)";
                 OpenAllCard.Description = "Shows every note on top (added to GNOME's keyboard shortcuts)";
+                NotesListCard.Description = "Shows a list of your notes to search and open (added to GNOME's keyboard shortcuts)";
             }
 
-            foreach (var box in new[] { NewNoteHotkeyBox, OpenAllNotesHotkeyBox })
+            foreach (var box in new[] { NewNoteHotkeyBox, OpenAllNotesHotkeyBox, NotesListHotkeyBox })
             {
                 box.AddHandler(KeyDownEvent, HotkeyBox_KeyDown, RoutingStrategies.Tunnel);
                 // Release the shortcuts so pressing an existing one gets recorded instead of firing
@@ -197,12 +199,10 @@ namespace TasksBar.Linux.Views.Settings
             UpdateHotkeyBoxes();
         }
 
-        private static string GetHotkey(string which) =>
-            which == "NewNote" ? AppConfig.Settings.NewNoteHotkey : AppConfig.Settings.OpenAllNotesHotkey;
-
         private static void SetHotkey(string which, string value)
         {
             if (which == "NewNote") AppConfig.Settings.NewNoteHotkey = value;
+            else if (which == "NotesList") AppConfig.Settings.NotesListHotkey = value;
             else AppConfig.Settings.OpenAllNotesHotkey = value;
             AppConfig.Save();
         }
@@ -213,12 +213,14 @@ namespace TasksBar.Linux.Views.Settings
             OpenAllNotesHotkeyBox.Text = AppConfig.Settings.OpenAllNotesHotkey;
             NewNoteCard.Status = HotkeyProblem(AppConfig.Settings.NewNoteHotkey);
             OpenAllCard.Status = HotkeyProblem(AppConfig.Settings.OpenAllNotesHotkey);
+            NotesListHotkeyBox.Text = AppConfig.Settings.NotesListHotkey;
+            NotesListCard.Status = HotkeyProblem(AppConfig.Settings.NotesListHotkey);
         }
 
         private static string? HotkeyProblem(string shortcut)
         {
             if (string.IsNullOrEmpty(shortcut)) return null;
-            if (AppConfig.Settings.NewNoteHotkey == AppConfig.Settings.OpenAllNotesHotkey) return "Both shortcuts are the same";
+            if (GlobalShortcuts.IsDuplicate(shortcut)) return "Already used by another TasksBar shortcut";
             if (GlobalShortcuts.FailedShortcuts.Contains(shortcut)) return "Already used by your desktop or another app";
             return null;
         }

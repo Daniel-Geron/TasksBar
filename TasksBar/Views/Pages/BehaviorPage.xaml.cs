@@ -147,12 +147,10 @@ namespace TasksBar
 
         // --- STICKY NOTE SHORTCUTS ---
 
-        private string GetHotkey(string which) =>
-            which == "NewNote" ? AppConfig.Settings.NewNoteHotkey : AppConfig.Settings.OpenAllNotesHotkey;
-
         private void SetHotkey(string which, string value)
         {
             if (which == "NewNote") AppConfig.Settings.NewNoteHotkey = value;
+            else if (which == "NotesList") AppConfig.Settings.NotesListHotkey = value;
             else AppConfig.Settings.OpenAllNotesHotkey = value;
             AppConfig.Save();
         }
@@ -161,16 +159,17 @@ namespace TasksBar
         {
             NewNoteHotkeyBox.Text = AppConfig.Settings.NewNoteHotkey;
             OpenAllNotesHotkeyBox.Text = AppConfig.Settings.OpenAllNotesHotkey;
+            NotesListHotkeyBox.Text = AppConfig.Settings.NotesListHotkey;
             ShowHotkeyStatus(NewNoteHotkeyStatus, AppConfig.Settings.NewNoteHotkey);
             ShowHotkeyStatus(OpenAllNotesHotkeyStatus, AppConfig.Settings.OpenAllNotesHotkey);
+            ShowHotkeyStatus(NotesListHotkeyStatus, AppConfig.Settings.NotesListHotkey);
         }
 
         private static void ShowHotkeyStatus(TextBlock status, string shortcut)
         {
             string? problem = null;
-            if (!string.IsNullOrEmpty(shortcut) &&
-                AppConfig.Settings.NewNoteHotkey == AppConfig.Settings.OpenAllNotesHotkey)
-                problem = "Both shortcuts are the same";
+            if (Services.HotkeyManager.IsDuplicate(shortcut))
+                problem = "Already used by another TasksBar shortcut";
             else if (Services.HotkeyManager.FailedShortcuts.Contains(shortcut))
                 problem = "Already used by Windows or another app";
 

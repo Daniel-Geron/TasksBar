@@ -26,6 +26,7 @@ namespace TasksBar.Services
 
         private const int NewNoteId = 1;
         private const int OpenAllNotesId = 2;
+        private const int NotesListId = 3;
 
         private static HwndSource? _source;
         private static readonly HashSet<int> _registered = new HashSet<int>();
@@ -43,7 +44,7 @@ namespace TasksBar.Services
             Apply();
         }
 
-        /// <summary>(Re)registers both shortcuts from the current settings.</summary>
+        /// <summary>(Re)registers the shortcuts from the current settings.</summary>
         public static void Apply()
         {
             if (_source == null) return;
@@ -52,6 +53,7 @@ namespace TasksBar.Services
             FailedShortcuts.Clear();
             Register(NewNoteId, AppConfig.Settings.NewNoteHotkey);
             Register(OpenAllNotesId, AppConfig.Settings.OpenAllNotesHotkey);
+            Register(NotesListId, AppConfig.Settings.NotesListHotkey);
         }
 
         /// <summary>Releases the shortcuts, e.g. while the user is recording a new one in settings.</summary>
@@ -92,6 +94,10 @@ namespace TasksBar.Services
                     OpenAllNotes();
                     handled = true;
                     break;
+                case NotesListId:
+                    NotesListWindow.Toggle();
+                    handled = true;
+                    break;
             }
             return IntPtr.Zero;
         }
@@ -126,6 +132,25 @@ namespace TasksBar.Services
             // Bring every note in front of whatever app is focused
             foreach (var window in openWindows) window.Activate();
         }
+
+        /// <summary>Opens one note (or brings it back if it's already open) in front of other apps.</summary>
+        public static void ShowNote(StickyNoteModel note)
+        {
+            var window = Application.Current.Windows.OfType<StickyNoteWindow>().FirstOrDefault(w => w.GetModel() == note);
+            if (window == null)
+            {
+                window = new StickyNoteWindow(note);
+                window.Show();
+            }
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+
+        /// <summary>The same shortcut set twice would only work for one of them.</summary>
+        public static bool IsDuplicate(string shortcut) =>
+            !string.IsNullOrEmpty(shortcut) &&
+            new[] { AppConfig.Settings.NewNoteHotkey, AppConfig.Settings.OpenAllNotesHotkey, AppConfig.Settings.NotesListHotkey }
+                .Count(s => s == shortcut) > 1;
 
         // ------------------------------------------------------------------ text format
 

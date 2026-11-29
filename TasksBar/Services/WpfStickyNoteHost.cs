@@ -31,6 +31,11 @@ namespace TasksBar.Services
             note.Top = window.Top;
         }
 
+        public void OpenNote(StickyNoteModel note)
+        {
+            if (FindWindow(note) == null) new StickyNoteWindow(note).Show();
+        }
+
         public void CloseNote(StickyNoteModel note) => FindWindow(note)?.Close();
 
         private static StickyNoteWindow? FindWindow(StickyNoteModel note) =>

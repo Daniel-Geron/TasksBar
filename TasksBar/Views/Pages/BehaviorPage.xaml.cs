@@ -17,6 +17,7 @@ namespace TasksBar
 
             // 1. Load the visual state of the toggle
             StreamDeckToggle.IsChecked = AppConfig.Settings.EnableStreamDeck;
+            UpdateStreamDeckStatus();
 
             NoteSyncToggle.IsChecked = AppConfig.Settings.SyncStickyNotes;
             HoverSoundToggle.IsChecked = AppConfig.Settings.EnableHoverSound;
@@ -143,6 +144,13 @@ namespace TasksBar
             Services.Sync.TaskSync.ForgetCalDavAccount();
             CalDavPasswordBox.Password = "";
             UpdateSyncPanels();
+        }
+
+        private void UpdateStreamDeckStatus()
+        {
+            string? error = AppConfig.Settings.EnableStreamDeck ? Services.StreamDeckServer.Instance?.StartError : null;
+            StreamDeckStatus.Text = error == null ? "" : "Couldn't start: " + error;
+            StreamDeckStatus.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
         // --- STICKY NOTE SHORTCUTS ---
@@ -332,6 +340,7 @@ namespace TasksBar
                 else
                     Services.StreamDeckServer.Instance?.Stop();
             }
+            UpdateStreamDeckStatus();
 
             ApplyStartupSetting(AppConfig.Settings.LaunchOnStartup);
             AppConfig.Save();

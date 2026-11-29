@@ -37,13 +37,14 @@ namespace TasksBar.Services
         {
             _sdServer = new StreamDeckServer();
 
+            // Creates the flyout, which loads the settings, so this must come before reading them
+            await HandleActivationAsync();
+
             // Only start the server on boot if the user has it enabled
             if (AppConfig.Settings.EnableStreamDeck)
             {
                 _sdServer.Start();
             }
-
-            await HandleActivationAsync();
         }
         /// <summary>
         /// Triggered when the application host is performing a graceful shutdown.

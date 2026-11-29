@@ -714,6 +714,67 @@ namespace TasksBar
         // --- ADDING & DELETING ---
 
 
+        /// <summary>
+        /// Adds a finished task from outside the flyout (the Stream Deck plugin) to the given list, or to
+        /// the shown list when <paramref name="listId"/> is empty. Returns an error message, or null.
+        /// </summary>
+        public async Task<string?> AddTaskFromOutsideAsync(string title, string details, string? listId)
+        {
+            bool toShownList = string.IsNullOrEmpty(listId) || listId == AppConfig.Settings.SelectedListId;
+            TaskItem NewItem(string id)
+            {
+                var item = new TaskItem { Id = id, Title = title, Details = details ?? "", IsCompleted = false };
+                item.PropertyChanged += OnTaskPropertyChanged;
+                return item;
+            }
+
+            if (!Services.Sync.TaskSync.IsEnabled)
+            {
+                string target = toShownList ? AppConfig.Settings.SelectedListId : listId!;
+                if (toShownList)
+                {
+                    MyTasks.Insert(0, NewItem(Guid.NewGuid().ToString()));
+                    LocalDataManager.SaveTasks(MyTasks, target);
+                }
+                else
+                {
+                    var tasks = LocalDataManager.LoadTasks(target);
+                    tasks.Insert(0, new TaskItem { Id = Guid.NewGuid().ToString(), Title = title, Details = details ?? "" });
+                    LocalDataManager.SaveTasks(tasks, target);
+                }
+                return null;
+            }
+
+            var backend = _backend;
+            if (backend == null) return "TasksBar isn't signed in to your sync account";
+            try
+            {
+                string? target = toShownList ? await ResolveSelectedListAsync() : listId;
+                if (target == null) return "No task list to add to";
+                var created = await backend.CreateTaskAsync(target, new Services.Sync.RemoteTask { Title = title, Notes = details ?? "" });
+
+                // Show it right away if that list is on screen (the user may have switched meanwhile)
+                if (target == AppConfig.Settings.SelectedListId) MyTasks.Insert(0, NewItem(created.Id));
+                return null;
+            }
+            catch (Exception ex)
+            {
+                await HandleSyncErrorAsync(ex);
+                return ex.Message;
+            }
+        }
+
+        /// <summary>Shows a list in the flyout, like picking it from the tray menu (used by the Stream Deck plugin).</summary>
+        public async void ShowListFromOutside(string listId)
+        {
+            AppConfig.Settings.SelectedListId = listId;
+            AppConfig.Save();
+            OpenFlyoutFromTray();
+            if (Services.Sync.TaskSync.IsEnabled) await SyncTasksFromRemote();
+            else LoadLocalTasks();
+            await PopulateTrayMenu();
+        }
+
         private void AddTaskTop_Click(object sender, RoutedEventArgs e)
         {
             var taskItem = new TaskItem { IsNew = true, Title = "", Details = "", IsCompleted = false };

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
@@ -14,24 +16,46 @@ namespace TasksBar.Services
 {
     /// <summary>
     /// Shows TasksBar inside the Windows taskbar, next to the system tray: the next task and how many are
-    /// left. Clicking it opens the flyout, right-clicking shows the tray menu.
+    /// left. Clicking it opens the flyout, right-clicking shows the tray menu. With the taskbar shown on
+    /// several monitors, every one of them gets its own copy.
     ///
-    /// The widget is a small window made a child of the taskbar (Shell_TrayWnd). It runs on its own UI
-    /// thread: a child window shares input with its parent, so if it lived on the app's main thread, a busy
-    /// moment there (syncing, a garbage collection) would briefly freeze the whole taskbar.
+    /// Each widget is a small window made a child of a taskbar (Shell_TrayWnd, or Shell_SecondaryTrayWnd on
+    /// other monitors). They run on their own UI thread: a child window shares input with its parent, so if
+    /// they lived on the app's main thread, a busy moment there (syncing, a garbage collection) would briefly
+    /// freeze the whole taskbar.
     /// </summary>
     public static class TaskbarWidget
     {
         private static Thread? _thread;
         private static Dispatcher? _widgetDispatcher;
         private static Dispatcher? _appDispatcher;
-        private static WidgetWindow? _window;
-        private static string _title = "TasksBar", _subtitle = "";
+        private static readonly List<WidgetWindow> _windows = new List<WidgetWindow>(); // Widget thread only
+        private static DispatcherTimer? _scanTimer;
+        private static string _title = "TasksBar", _subtitle = "", _compact = "";
 
         /// <summary>Raised on the app's main thread.</summary>
         public static event Action? Clicked;
         /// <summary>Raised on the app's main thread.</summary>
         public static event Action? RightClicked;
+
+        // Read from the app's thread, written on the widget thread
+        private static volatile WidgetWindow? _primary, _clicked;
+        private static long _clickedAt;
+
+        /// <summary>
+        /// Where the widget the flyout should open above is on screen, in physical pixels: the one just
+        /// clicked, otherwise the one on the main monitor. Null when none is showing.
+        /// </summary>
+        public static Int32Rect? ScreenBounds
+        {
+            get
+            {
+                var clicked = _clicked;
+                if (clicked != null && Environment.TickCount64 - Interlocked.Read(ref _clickedAt) < 3000 && clicked.ScreenBounds is Int32Rect bounds)
+                    return bounds;
+                return _primary?.ScreenBounds;
+            }
+        }
 
         /// <summary>Shows or removes the widget to match the setting.</summary>
         public static void Apply()
@@ -40,12 +64,19 @@ namespace TasksBar.Services
             else Stop();
         }
 
-        /// <summary>What the widget shows. Can be called from any thread.</summary>
-        public static void SetContent(string title, string subtitle)
+        /// <summary>
+        /// What the widget shows. <paramref name="compact"/> is the short version (e.g. the number of tasks
+        /// left) used on a taskbar too full for the whole thing. Can be called from any thread.
+        /// </summary>
+        public static void SetContent(string title, string subtitle, string compact)
         {
             _title = title;
             _subtitle = subtitle;
-            _widgetDispatcher?.BeginInvoke(() => _window?.SetContent(_title, _subtitle));
+            _compact = compact;
+            _widgetDispatcher?.BeginInvoke(() =>
+            {
+                foreach (var window in _windows) window.SetContent(_title, _subtitle, _compact);
+            });
         }
 
         private static void Start()
@@ -56,9 +87,14 @@ namespace TasksBar.Services
             using var ready = new ManualResetEventSlim();
             _thread = new Thread(() =>
             {
-                _widgetDispatcher = Dispatcher.CurrentDispatcher;
+                var dispatcher = _widgetDispatcher = Dispatcher.CurrentDispatcher;
                 ready.Set();
-                _widgetDispatcher.BeginInvoke(CreateWindow);
+
+                // Taskbars come and go (monitors plugged in, Explorer restarting): keep one widget on each
+                _scanTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(3) };
+                _scanTimer.Tick += (s, e) => SyncWithTaskbars(dispatcher);
+                _scanTimer.Start();
+                dispatcher.BeginInvoke(() => SyncWithTaskbars(dispatcher));
                 Dispatcher.Run();
             })
             {
@@ -73,57 +109,64 @@ namespace TasksBar.Services
         private static void Stop()
         {
             var dispatcher = _widgetDispatcher;
+            _primary = null;
+            _clicked = null;
             _thread = null;
             _widgetDispatcher = null;
             if (dispatcher == null) return;
 
             dispatcher.BeginInvoke(() =>
             {
-                _window?.Remove();
-                _window = null;
+                _scanTimer?.Stop();
+                _scanTimer = null;
+                foreach (var window in _windows.ToList()) window.Remove();
+                _windows.Clear();
                 dispatcher.InvokeShutdown();
             });
         }
 
-        // Runs on the widget thread
-        private static void CreateWindow()
+        // Runs on the widget thread: adds a widget to each new taskbar and drops those whose taskbar is gone
+        private static void SyncWithTaskbars(Dispatcher dispatcher)
         {
-            var dispatcher = Dispatcher.CurrentDispatcher;
             if (dispatcher != _widgetDispatcher) return; // Stopped meanwhile
 
-            // No taskbar yet (signing in, or Explorer restarting): try again shortly
-            if (NativeMethods.FindWindow("Shell_TrayWnd", null) == IntPtr.Zero)
+            var taskbars = new List<IntPtr>();
+            IntPtr main = NativeMethods.FindWindow("Shell_TrayWnd", null);
+            if (main != IntPtr.Zero) taskbars.Add(main);
+            for (IntPtr other = IntPtr.Zero; (other = NativeMethods.FindWindowEx(IntPtr.Zero, other, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero;)
+                taskbars.Add(other);
+
+            foreach (var window in _windows.Where(w => !taskbars.Contains(w.Taskbar)).ToList())
             {
-                RetryLater(dispatcher);
-                return;
+                _windows.Remove(window);
+                window.Remove();
             }
 
-            var window = new WidgetWindow();
-            window.SetContent(_title, _subtitle);
-            window.Clicked += () => _appDispatcher?.BeginInvoke(() => Clicked?.Invoke());
-            window.RightClicked += () => _appDispatcher?.BeginInvoke(() => RightClicked?.Invoke());
-
-            // Destroyed along with the taskbar when Explorer restarts: come back once it's back
-            window.Closed += (s, e) =>
+            foreach (var taskbar in taskbars.Where(t => _windows.All(w => w.Taskbar != t)))
             {
-                if (_window != window) return;
-                _window = null;
-                if (!window.IsBeingRemoved) RetryLater(dispatcher);
-            };
+                var window = new WidgetWindow(taskbar, isPrimary: taskbar == main);
+                window.SetContent(_title, _subtitle, _compact);
+                window.Clicked += () =>
+                {
+                    _clicked = window;
+                    Interlocked.Exchange(ref _clickedAt, Environment.TickCount64);
+                    _appDispatcher?.BeginInvoke(() => Clicked?.Invoke());
+                };
+                window.RightClicked += () => _appDispatcher?.BeginInvoke(() => RightClicked?.Invoke());
 
-            _window = window;
-            window.Attach();
-        }
+                // Destroyed along with its taskbar (Explorer restarting, a monitor unplugged): the next scan
+                // puts a new one on whatever taskbars exist then
+                window.Closed += (s, e) =>
+                {
+                    _windows.Remove(window);
+                    if (_primary == window) _primary = null;
+                    if (_clicked == window) _clicked = null;
+                };
 
-        private static void RetryLater(Dispatcher dispatcher)
-        {
-            var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(2) };
-            timer.Tick += (s, e) =>
-            {
-                timer.Stop();
-                CreateWindow();
-            };
-            timer.Start();
+                _windows.Add(window);
+                if (window.IsPrimary) _primary = window;
+                window.Attach();
+            }
         }
 
         // ------------------------------------------------------------------ the widget window
@@ -133,9 +176,24 @@ namespace TasksBar.Services
             public event Action? Clicked;
             public event Action? RightClicked;
             public bool IsBeingRemoved { get; private set; }
+            public IntPtr Taskbar => _taskbar;
+            public bool IsPrimary { get; }
+
+            // Boxed Int32Rect, swapped whole so the app's thread can read it while this thread writes it
+            private volatile object? _screenBounds;
+
+            /// <summary>Where it is on screen, in physical pixels, or null when it isn't showing.</summary>
+            public Int32Rect? ScreenBounds => _screenBounds as Int32Rect?;
 
             private readonly Border _chrome;
-            private readonly TextBlock _title, _subtitle;
+            private readonly TextBlock _title, _subtitle, _compactText;
+            private readonly StackPanel _text;
+            private bool _isCompact;
+            private double _compactWidth = -1;
+
+            // Where the taskbar's app buttons end (screen pixels), measured off this thread; MinValue = unknown
+            private int _buttonsRight = int.MinValue;
+            private int _measuring;
             private readonly Ellipse _ring;
             private readonly Path _check;
             private readonly DispatcherTimer _timer;
@@ -157,8 +215,10 @@ namespace TasksBar.Services
                 return brush;
             }
 
-            public WidgetWindow()
+            public WidgetWindow(IntPtr taskbar, bool isPrimary)
             {
+                _taskbar = taskbar;
+                IsPrimary = isPrimary;
                 WindowStyle = WindowStyle.None;
                 ResizeMode = ResizeMode.NoResize;
                 ShowInTaskbar = false;
@@ -187,13 +247,15 @@ namespace TasksBar.Services
                 var font = new FontFamily("Segoe UI Variable Text, Segoe UI");
                 _title = new TextBlock { FontFamily = font, FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 190 };
                 _subtitle = new TextBlock { FontFamily = font, FontSize = 11, Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 190 };
-                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                var text = _text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 text.Children.Add(_title);
                 text.Children.Add(_subtitle);
+                _compactText = new TextBlock { FontFamily = font, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
 
                 var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 row.Children.Add(icon);
                 row.Children.Add(text);
+                row.Children.Add(_compactText);
 
                 // Like a taskbar button: a rounded highlight on hover
                 _chrome = new Border
@@ -218,13 +280,104 @@ namespace TasksBar.Services
                 Closed += (s, e) => _timer.Stop();
             }
 
-            public void SetContent(string title, string subtitle)
+            public void SetContent(string title, string subtitle, string compact)
             {
                 _title.Text = title;
                 _subtitle.Text = subtitle;
                 _subtitle.Visibility = subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-                _contentWidth = -1;
+                _compactText.Text = compact;
+                _compactText.Margin = compact.Length > 0 ? new Thickness(0) : new Thickness(0, 0, -10, 0);
+                ToolTip = _isCompact ? $"{title}\n{subtitle}" : null;
+                _contentWidth = _compactWidth = -1;
                 Place();
+            }
+
+            // Full (task and count) or compact (just the count) look
+            private void SetCompact(bool compact)
+            {
+                if (_isCompact == compact) return;
+                _isCompact = compact;
+                _text.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+                _compactText.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+                ToolTip = compact ? $"{_title.Text}\n{_subtitle.Text}" : null;
+                _lastBounds = default;
+            }
+
+            private double MeasureWidth()
+            {
+                _chrome.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                return _chrome.DesiredSize.Width;
+            }
+
+            /// <summary>
+            /// Finds where the app buttons end, so the widget never covers them. Asks the button strip through
+            /// MSAA (the classic taskbar lists its buttons there, not in UI Automation). That waits on Explorer,
+            /// so it runs on a worker thread: the widget thread blocked on Explorer while Explorer waits on its
+            /// child windows (this one) would freeze the taskbar.
+            /// </summary>
+            private void MeasureButtonsLater(IntPtr taskList, int barTop, int barBottom)
+            {
+                if (Interlocked.Exchange(ref _measuring, 1) == 1) return;
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        Volatile.Write(ref _buttonsRight, MeasureButtons(taskList, barTop, barBottom));
+                    }
+                    catch
+                    {
+                        Volatile.Write(ref _buttonsRight, int.MinValue); // Couldn't tell: don't limit the widget
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _measuring, 0);
+                    }
+                });
+            }
+
+            private static int MeasureButtons(IntPtr taskList, int barTop, int barBottom)
+            {
+                var iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); // IAccessible
+                if (NativeMethods.AccessibleObjectFromWindow(taskList, NativeMethods.OBJID_CLIENT, ref iid, out object obj) != 0 ||
+                    obj is not Accessibility.IAccessible list) return int.MinValue;
+
+                int count = list.accChildCount;
+                if (count <= 0) return int.MinValue;
+                var children = new object[count];
+                NativeMethods.AccessibleChildren(list, 0, count, children, out int got);
+
+                int right = int.MinValue;
+                for (int i = 0; i < got; i++)
+                {
+                    int left, top, width, height;
+                    if (children[i] is int childId) list.accLocation(out left, out top, out width, out height, childId);
+                    else if (children[i] is Accessibility.IAccessible child) child.accLocation(out left, out top, out width, out height, 0);
+                    else continue;
+                    if (width <= 0 || height <= 0) continue;
+
+                    // Buttons wrapped onto a row the taskbar can't show: it's full
+                    if (top >= barBottom || top + height <= barTop) return int.MaxValue;
+                    right = Math.Max(right, left + width);
+                }
+                return right;
+            }
+
+            private IntPtr _taskList;
+
+            // The classic taskbar's app button strip (Windows 11's own taskbar has none to measure)
+            private IntPtr FindTaskList()
+            {
+                if (_taskList != IntPtr.Zero && NativeMethods.IsWindow(_taskList)) return _taskList;
+                IntPtr found = IntPtr.Zero;
+                NativeMethods.EnumChildWindows(_taskbar, (child, l) =>
+                {
+                    var name = new System.Text.StringBuilder(64);
+                    NativeMethods.GetClassName(child, name, name.Capacity);
+                    if (name.ToString() != "MSTaskListWClass") return true;
+                    found = child;
+                    return false;
+                }, IntPtr.Zero);
+                return _taskList = found;
             }
 
             /// <summary>Makes this a child of the taskbar and places it next to the system tray.</summary>
@@ -243,7 +396,6 @@ namespace TasksBar.Services
                 NativeMethods.SetWindowLong(_hwnd, NativeMethods.GWL_STYLE, (style & ~NativeMethods.WS_POPUP) | NativeMethods.WS_CHILD);
                 int exStyle = NativeMethods.GetWindowLong(_hwnd, NativeMethods.GWL_EXSTYLE);
                 NativeMethods.SetWindowLong(_hwnd, NativeMethods.GWL_EXSTYLE, exStyle | NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW);
-                _taskbar = NativeMethods.FindWindow("Shell_TrayWnd", null);
                 NativeMethods.SetParent(_hwnd, _taskbar);
 
                 // Apps that read the taskbar's accessibility tree (UI Automation) every second or so would
@@ -267,6 +419,7 @@ namespace TasksBar.Services
             public void Remove()
             {
                 IsBeingRemoved = true;
+                _screenBounds = null;
                 Close();
             }
 
@@ -274,12 +427,11 @@ namespace TasksBar.Services
             {
                 if (_hwnd == IntPtr.Zero) return;
 
-                IntPtr taskbar = NativeMethods.FindWindow("Shell_TrayWnd", null);
-                if (taskbar == IntPtr.Zero) return;
-                if (taskbar != _taskbar || NativeMethods.GetParent(_hwnd) != taskbar)
+                IntPtr taskbar = _taskbar;
+                if (!NativeMethods.IsWindow(taskbar)) return; // Gone: the next scan removes this widget
+                if (NativeMethods.GetParent(_hwnd) != taskbar)
                 {
                     NativeMethods.SetParent(_hwnd, taskbar);
-                    _taskbar = taskbar;
                     _lastBounds = default;
                 }
 
@@ -293,28 +445,57 @@ namespace TasksBar.Services
                 {
                     NativeMethods.ShowWindow(_hwnd, NativeMethods.SW_HIDE);
                     _lastBounds = default;
+                    _screenBounds = null;
                     return;
                 }
 
                 double scale = NativeMethods.GetDpiForWindow(taskbar) / 96.0;
                 if (scale <= 0) scale = 1;
 
-                // Size to the text (in pixels at the taskbar's scale), as tall as the taskbar
-                if (_contentWidth < 0)
-                {
-                    _chrome.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                    _contentWidth = _chrome.DesiredSize.Width;
-                }
-                int width = (int)Math.Ceiling(_contentWidth * scale);
                 int height = barHeight;
 
-                // Just left of the system tray (clock, Wi-Fi, notification icons)
-                int trayLeft = bar.Right;
+                // Just left of the system tray (clock, Wi-Fi, notification icons). Windows 11's own taskbars on
+                // other monitors have no tray window to measure: leave room for their clock instead.
+                int trayLeft = IsPrimary ? bar.Right : bar.Right - (int)(110 * scale);
                 IntPtr tray = NativeMethods.FindWindowEx(taskbar, IntPtr.Zero, "TrayNotifyWnd", null);
                 if (tray != IntPtr.Zero && NativeMethods.GetWindowRect(tray, out var trayRect) && trayRect.Left > bar.Left)
                     trayLeft = trayRect.Left;
+                // Room between the last app button and the tray
+                IntPtr taskList = FindTaskList();
+                if (taskList != IntPtr.Zero) MeasureButtonsLater(taskList, bar.Top, bar.Bottom);
+                int buttonsRight = Volatile.Read(ref _buttonsRight);
+                int room = buttonsRight == int.MinValue ? int.MaxValue
+                         : buttonsRight == int.MaxValue ? 0
+                         : trayLeft - Math.Max(buttonsRight, bar.Left) - (int)(12 * scale);
+
+                // Size to the text (in pixels at the taskbar's scale), as tall as the taskbar: the whole thing
+                // if it fits, else just the count, else nothing
+                if (_contentWidth < 0 || _compactWidth < 0)
+                {
+                    bool wasCompact = _isCompact;
+                    SetCompact(false);
+                    _contentWidth = MeasureWidth();
+                    SetCompact(true);
+                    _compactWidth = MeasureWidth();
+                    SetCompact(wasCompact);
+                }
+                int fullWidth = (int)Math.Ceiling(_contentWidth * scale);
+                int compactWidth = (int)Math.Ceiling(_compactWidth * scale);
+                if (room < compactWidth)
+                {
+                    NativeMethods.ShowWindow(_hwnd, NativeMethods.SW_HIDE);
+                    _lastBounds = default;
+                    _screenBounds = null;
+                    return;
+                }
+                SetCompact(room < fullWidth);
+                int width = _isCompact ? compactWidth : fullWidth;
+
                 int x = trayLeft - bar.Left - width - (int)(4 * scale);
                 if (x < 0) x = 0;
+
+                // Refreshed every time: the taskbar itself can move (auto-hide, another monitor) without the widget moving within it
+                _screenBounds = new Int32Rect(bar.Left + x, bar.Top, width, height);
 
                 var bounds = (x, 0, width, height);
                 if (bounds == _lastBounds) return;
@@ -399,6 +580,27 @@ namespace TasksBar.Services
 
             [DllImport("user32.dll")]
             public static extern uint GetDpiForWindow(IntPtr hwnd);
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            public static extern bool IsWindow(IntPtr hwnd);
+
+            public const uint OBJID_CLIENT = 0xFFFFFFFC;
+
+            [DllImport("oleacc.dll")]
+            public static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint objectId, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object obj);
+
+            [DllImport("oleacc.dll")]
+            public static extern int AccessibleChildren(Accessibility.IAccessible container, int start, int count, [Out] object[] children, out int obtained);
+
+            public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            public static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+            public static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int maxCount);
         }
     }
 }

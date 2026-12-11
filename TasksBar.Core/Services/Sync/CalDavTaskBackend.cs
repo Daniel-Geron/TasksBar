@@ -279,6 +279,7 @@ namespace TasksBar.Services.Sync
             doc.SetSummary(task.Title);
             doc.SetDescription(task.Notes);
             doc.SetCompleted(task.Completed);
+            doc.SetDue(task.Due);
             if (!string.IsNullOrEmpty(task.Parent)) doc.SetParentUid((await FetchAsync(listId, task.Parent)).Doc.Uid);
 
             // New tasks go to the top, like they appear in TasksBar
@@ -304,6 +305,7 @@ namespace TasksBar.Services.Sync
                 doc.SetSummary(task.Title);
                 doc.SetDescription(task.Notes);
                 doc.SetCompleted(task.Completed);
+                if (task.UpdateDue) doc.SetDue(task.Due);
                 doc.Touch();
 
                 try
@@ -486,6 +488,7 @@ namespace TasksBar.Services.Sync
                 Title = item.Doc.Summary,
                 Notes = item.Doc.Description,
                 Completed = item.Doc.IsCompleted,
+                Due = item.Doc.Due,
                 Parent = parentUid != null && uidToHref.TryGetValue(parentUid, out var parentHref) ? parentHref : null,
                 Updated = item.Etag
             };

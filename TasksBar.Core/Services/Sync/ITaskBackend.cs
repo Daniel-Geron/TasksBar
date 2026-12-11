@@ -19,6 +19,15 @@ namespace TasksBar.Services.Sync
         public string Notes { get; set; } = "";
         public bool Completed { get; set; }
 
+        /// <summary>The day the task is due (date only, no time), or null.</summary>
+        public DateTime? Due { get; set; }
+
+        /// <summary>
+        /// When updating: true saves <see cref="Due"/> (null clears it). False leaves the server's due date as it is,
+        /// for callers that don't deal with due dates (e.g. sticky notes).
+        /// </summary>
+        public bool UpdateDue { get; set; }
+
         /// <summary>Id of the parent task, for subtasks. Null for top-level tasks.</summary>
         public string? Parent { get; set; }
 
@@ -61,7 +70,7 @@ namespace TasksBar.Services.Sync
         /// <summary>Creates the task (as a subtask when <see cref="RemoteTask.Parent"/> is set) and returns it with its new id.</summary>
         Task<RemoteTask> CreateTaskAsync(string listId, RemoteTask task);
 
-        /// <summary>Saves the title, notes and completion state, leaving anything else on the task untouched.</summary>
+        /// <summary>Saves the title, notes and completion state (and the due date if <see cref="RemoteTask.UpdateDue"/>), leaving anything else on the task untouched.</summary>
         Task<RemoteTask> UpdateTaskAsync(string listId, RemoteTask task);
 
         Task DeleteTaskAsync(string listId, string taskId);

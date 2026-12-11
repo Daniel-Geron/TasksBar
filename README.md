@@ -17,12 +17,15 @@ Built with WPF and the modern Windows 11 design language, it lives quietly in yo
 * **Native Windows 11 Design:** Uses `Wpf.Ui` to deliver gorgeous Mica and Acrylic backdrops, matching your system's light/dark themes and your Windows accent color seamlessly.
 * **Hyper-Optimized Memory:** Uses aggressive memory-flushing techniques and Workstation GC to drop idle RAM usage down to ~2MB while hidden.
 * **System Tray Integration:** Runs silently in the background as a lightweight NotifyIcon widget, with a themed right-click menu to switch between your lists.
+* **Right in the Taskbar:** Optionally show your next task and how many are left next to the clock, on every monitor's taskbar. Click it to open TasksBar right above it. If a taskbar is crowded, it shrinks to a small count or hides so it never covers your apps.
 * **Two-Way Sync, Your Choice of Service:**
   * **Google Tasks:** Instantly pulls, creates, and completes tasks directly from your Google Account.
   * **Tasks.org:** Connect your Tasks.org Cloud account with an app password, and your tasks stay in sync with the Tasks.org app on your phone.
   * **Any CalDAV server:** Nextcloud, Fastmail, iCloud, Radicale and other servers that store tasks over CalDAV work too.
   * **Or none at all:** Keep everything locally on your PC.
-* **Task Management:** Add, edit, complete and delete tasks, and move them between lists with **Move to...**. Due dates, reminders and anything else set in other apps are left untouched.
+  * **Always up to date:** Changes made on your other devices show up on their own, and anything you do offline is saved and sent once you're back online.
+* **Task Management:** Add, edit, complete and delete tasks, and move them between lists with **Move to...**. Changed your mind? Completing or deleting a task can be undone for a few seconds.
+* **Due Dates:** Give a task a due date from its menu (Today, Tomorrow, Next week or a calendar). Tasks due today and overdue tasks stand out, and dates sync both ways with Google Tasks and Tasks.org. Reminders and anything else set in other apps are left untouched.
 * **Drag to Reorder:** Pick up any task and drop it where you want it, like moving apps on your phone. The new order syncs to Google Tasks and Tasks.org.
 * **Keyboard Friendly:** Press Enter to add the next task, and use the Up/Down arrows to move between a task's title, its details and the tasks around it.
 * **Sticky Notes:**
@@ -30,7 +33,7 @@ Built with WPF and the modern Windows 11 design language, it lives quietly in yo
   * Notes sync across your devices through your Google or Tasks.org account, including drawings and images.
   * Give notes a title (or let TasksBar name them after their first line, drawing or images) and rename them from Settings.
   * Choose which notes open when TasksBar starts, from Settings or from each note's ⋯ menu. The choice syncs too, so it applies on all your devices.
-  * Open any note from the tray icon's right-click menu (**Sticky Notes**), or from a quick, searchable list of your notes.
+  * Open any note from the tray icon's right-click menu (**Sticky Notes**), or from a quick, searchable list of your notes, where you can also rename or delete them and choose which open at startup.
   * Drawings use a format shared by the Windows and Linux versions, so a note drawn on one shows up on the other.
   * System-wide keyboard shortcuts to create a new note, open all notes, or show the notes list from any app.
 * **Auto-Startup:** Option to register directly with the Windows Registry to launch silently on boot.
@@ -100,7 +103,7 @@ Starting with this version, sticky note drawings are saved in a new format that 
 
 TasksBar runs on Linux too (Ubuntu with GNOME, and KDE Plasma), with the same look and behavior as on Windows. It's built with [Avalonia](https://avaloniaui.net/) and shares all of its sync and data code with the Windows app, so tasks and sticky notes, including drawings and images, move freely between your Windows and Linux machines.
 
-Everything from the Windows version is there: the flyout with all its animations, drag to reorder and keyboard navigation; sticky notes with drawings and images; the Settings window (sync, appearance, notes, lists); sticky note shortcuts; hover and click sounds; and launching when you log in. The only Windows-only feature is the Stream Deck plugin.
+Everything from the Windows version is there: the flyout with all its animations, drag to reorder and keyboard navigation; sticky notes with drawings and images; the Settings window (sync, appearance, notes, lists); sticky note shortcuts; hover and click sounds; and launching when you log in. The only Windows-only features are the Stream Deck plugin and the taskbar display. New features may reach Windows first.
 
 ### Installing on Linux
 * **Ubuntu, Debian, Mint, Pop!_OS, KDE neon:** download `tasksbar_<version>_amd64.deb` from [Releases](https://github.com/Daniel-Geron/TasksBar/releases/latest) and open it, or run `sudo apt install ./tasksbar_<version>_amd64.deb`.

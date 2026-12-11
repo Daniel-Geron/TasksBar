@@ -41,7 +41,11 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False">
+            <!-- Offline / changes waiting to sync (see UpdateSyncStatus) -->
+            <StackPanel x:Name="SyncStatus" Orientation="Horizontal" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed" Margin="4,0,0,0">
+                <ui:SymbolIcon x:Name="SyncStatusIcon" Symbol="CloudOff20" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <TextBlock x:Name="SyncStatusText" Text="Offline" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal">
@@ -371,6 +375,28 @@
                                         </Style>
                                     </ui:TextBox.Style>
                                 </ui:TextBox>
+
+                                <!-- Due date: click to change it -->
+                                <Border x:Name="DueChip" HorizontalAlignment="Left" Margin="0,4,0,0" Padding="6,1,7,2" CornerRadius="9"
+                                        Background="Transparent" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                        Cursor="Hand" MouseLeftButtonUp="DueChip_Click" ToolTip="Change due date">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:SymbolIcon x:Name="DueIcon" Symbol="CalendarLtr16" FontSize="12" Margin="0,0,4,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock x:Name="DueLabel" Text="{Binding DueText}" FontSize="12" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                    </StackPanel>
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasDue}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
                             </StackPanel>
 
                             <!-- The More Options Button -->
@@ -386,6 +412,16 @@
                             <Setter TargetName="MoreButton" Property="Opacity" Value="1"/>
                             <Setter TargetName="TaskCard" Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
                         </Trigger>
+
+                        <DataTrigger Binding="{Binding IsDueToday}" Value="True">
+                            <Setter TargetName="DueLabel" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                            <Setter TargetName="DueIcon" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                            <Setter TargetName="DueLabel" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+                            <Setter TargetName="DueIcon" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+                            <Setter TargetName="DueChip" Property="BorderBrush" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+                        </DataTrigger>
 
                         <DataTrigger Binding="{Binding IsCompleted}" Value="True">
                             <Setter TargetName="TaskTitleInput" Property="TextDecorations" Value="Strikethrough"/>
@@ -471,6 +507,7 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- Animated check badge -->
@@ -515,6 +552,10 @@
                     <TextBlock x:Name="ToastComboText" Text="x2" FontWeight="Bold" FontSize="12"
                                Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
                 </Border>
+
+                <!-- Undo, for completions and deletes -->
+                <ui:Button x:Name="ToastUndoButton" Grid.Column="3" Content="Undo" Appearance="Secondary" Margin="10,0,0,0" Padding="10,4"
+                           VerticalAlignment="Center" FontSize="12" Visibility="Collapsed" Click="ToastUndo_Click"/>
             </Grid>
         </Grid>
 

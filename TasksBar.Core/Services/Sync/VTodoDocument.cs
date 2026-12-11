@@ -82,6 +82,29 @@ namespace TasksBar.Services.Sync
 
         public void SetSortKey(long value) => SetRaw("X-APPLE-SORT-ORDER", value.ToString(CultureInfo.InvariantCulture));
 
+        /// <summary>The day the task is due (date only), or null. A due time is turned into the local day.</summary>
+        public DateTime? Due
+        {
+            get
+            {
+                string? raw = GetRaw("DUE");
+                if (string.IsNullOrEmpty(raw)) return null;
+                if (raw.Length == 8) // VALUE=DATE: a plain day, no time zone involved
+                    return DateTime.TryParseExact(raw, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+                if (raw.EndsWith("Z", StringComparison.OrdinalIgnoreCase))
+                    return ParseDate(raw)?.ToLocalTime().Date;
+                // A floating or TZID time: its date part is the day meant
+                return DateTime.TryParseExact(raw.Substring(0, Math.Min(8, raw.Length)), "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local) ? local : null;
+            }
+        }
+
+        public void SetDue(DateTime? due)
+        {
+            if (due?.Date == Due) return; // Keep a due time another app set, as long as the day is the same
+            Remove("DUE");
+            if (due != null) SetRaw("DUE", due.Value.ToString("yyyyMMdd", CultureInfo.InvariantCulture), ";VALUE=DATE");
+        }
+
         public void SetSummary(string value) => SetText("SUMMARY", value);
 
         public void SetDescription(string value)

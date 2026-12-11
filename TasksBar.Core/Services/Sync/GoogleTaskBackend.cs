@@ -48,7 +48,7 @@ namespace TasksBar.Services.Sync
             request.ShowDeleted = false;
             request.ShowCompleted = includeCompleted;
             request.MaxResults = 100;
-            if (!includeNotes) request.Fields = "nextPageToken,items(id,title,parent,updated,status,position)";
+            if (!includeNotes) request.Fields = "nextPageToken,items(id,title,parent,updated,status,position,due)";
             var positions = new Dictionary<string, string>();
             do
             {
@@ -113,6 +113,22 @@ namespace TasksBar.Services.Sync
             var body = ToGoogle(task);
             body.Id = task.Id;
             if (!task.Completed) body.Completed = null;
+
+            // A patch skips empty fields, so it can't remove a due date: that takes a full update of the task
+            if (task.UpdateDue && task.Due == null)
+            {
+                var current = await Run(() => _service.Tasks.Get(listId, task.Id).ExecuteAsync());
+                if (current.Due != null)
+                {
+                    current.Title = body.Title;
+                    current.Notes = body.Notes;
+                    current.Status = body.Status;
+                    if (!task.Completed) current.Completed = null;
+                    current.Due = null;
+                    return ToRemote(await Run(() => _service.Tasks.Update(current, listId, task.Id).ExecuteAsync()));
+                }
+            }
+            if (!task.UpdateDue) body.Due = null;
             return ToRemote(await Run(() => _service.Tasks.Patch(body, listId, task.Id).ExecuteAsync()));
         }
 
@@ -130,7 +146,9 @@ namespace TasksBar.Services.Sync
         {
             Title = task.Title,
             Notes = task.Notes,
-            Status = task.Completed ? "completed" : "needsAction"
+            Status = task.Completed ? "completed" : "needsAction",
+            // Google keeps only the day: midnight UTC of the due date
+            Due = task.Due?.ToString("yyyy-MM-dd'T'00:00:00.000'Z'", System.Globalization.CultureInfo.InvariantCulture)
         };
 
         private static RemoteTask ToRemote(GTask task) => new RemoteTask
@@ -139,9 +157,16 @@ namespace TasksBar.Services.Sync
             Title = task.Title ?? "",
             Notes = task.Notes ?? "",
             Completed = task.Status == "completed",
+            Due = ParseDue(task.Due),
             Parent = string.IsNullOrEmpty(task.Parent) ? null : task.Parent,
             Updated = task.Updated
         };
+
+        // Google sends the due day as midnight UTC ("2026-12-09T00:00:00.000Z"): the date part is the day
+        private static DateTime? ParseDue(string? due) =>
+            due != null && due.Length >= 10 &&
+            DateTime.TryParseExact(due.Substring(0, 10), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var day) ? day : null;
 
         // Translates Google's errors into the shared ones the rest of the app understands
         private static async Task<T> Run<T>(Func<Task<T>> call)

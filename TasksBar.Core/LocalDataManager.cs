@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -126,6 +126,26 @@ namespace TasksBar
         public static void SaveTasks(IEnumerable<TaskItem> tasks, string listId)
         {
             File.WriteAllText(GetTasksFile(listId), JsonSerializer.Serialize(tasks, JsonOptions));
+        }
+
+        // --- SYNCED TASKS CACHE ---
+        // The last tasks downloaded from the sync service, so they show right away at startup and
+        // while offline. Kept apart from the local-only lists' files.
+        private static string GetCacheFile(string listId) =>
+            GetTasksFile(listId).Replace("local_tasks_", "synced_tasks_");
+
+        public static void SaveCachedTasks(IEnumerable<TaskItem> tasks, string listId)
+        {
+            try { File.WriteAllText(GetCacheFile(listId), JsonSerializer.Serialize(tasks, JsonOptions)); }
+            catch { /* Only a cache */ }
+        }
+
+        public static System.Collections.Generic.List<TaskItem> LoadCachedTasks(string listId)
+        {
+            string file = GetCacheFile(listId);
+            if (!File.Exists(file)) return new System.Collections.Generic.List<TaskItem>();
+            try { return JsonSerializer.Deserialize<System.Collections.Generic.List<TaskItem>>(File.ReadAllText(file)) ?? new System.Collections.Generic.List<TaskItem>(); }
+            catch { return new System.Collections.Generic.List<TaskItem>(); }
         }
 
         public static System.Collections.Generic.List<TaskItem> LoadTasks(string listId)

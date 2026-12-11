@@ -1,4 +1,4 @@
-<ui:FluentWindow x:Class="TasksBar.NotesListWindow"
+﻿<ui:FluentWindow x:Class="TasksBar.NotesListWindow"
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -62,17 +62,48 @@
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <Grid Margin="2,4">
+                    <Grid x:Name="RowRoot" Margin="2,4" Background="Transparent" MouseRightButtonUp="Row_RightClick">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <ui:SymbolIcon Symbol="Note20" FontSize="20" Margin="0,0,12,0" VerticalAlignment="Center"/>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <Grid>
+                                <TextBlock x:Name="TitleText" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBox x:Name="RenameBox" FontSize="14" FontWeight="SemiBold" Padding="2,0" Margin="-3,-2,0,-2" Visibility="Collapsed"
+                                         IsVisibleChanged="RenameBox_IsVisibleChanged" KeyDown="RenameBox_KeyDown" LostKeyboardFocus="RenameBox_LostKeyboardFocus"/>
+                            </Grid>
                             <TextBlock Text="{Binding Subtitle}" FontSize="12" Opacity="0.6" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
+
+                        <!-- Shown on hover (and the startup one whenever it's on) -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                            <ui:Button x:Name="StartupButton" Appearance="Transparent" Padding="5" Click="Startup_Click" Opacity="0"
+                                       ToolTip="Open when TasksBar starts" Icon="{ui:SymbolIcon Rocket20}"/>
+                            <ui:Button x:Name="RenameButton" Appearance="Transparent" Padding="5" Click="Rename_Click" Opacity="0"
+                                       ToolTip="Rename (F2)" Icon="{ui:SymbolIcon Edit20}"/>
+                            <ui:Button x:Name="DeleteButton" Appearance="Transparent" Padding="5" Click="Delete_Click" Opacity="0"
+                                       ToolTip="Delete (Del)" Icon="{ui:SymbolIcon Delete20}"/>
+                        </StackPanel>
                     </Grid>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding OpensAtStartup}" Value="True">
+                            <Setter TargetName="StartupButton" Property="Opacity" Value="1"/>
+                            <Setter TargetName="StartupButton" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                            <Setter TargetName="StartupButton" Property="ToolTip" Value="Opens when TasksBar starts (click to turn off)"/>
+                        </DataTrigger>
+                        <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True">
+                            <Setter TargetName="StartupButton" Property="Opacity" Value="1"/>
+                            <Setter TargetName="RenameButton" Property="Opacity" Value="1"/>
+                            <Setter TargetName="DeleteButton" Property="Opacity" Value="1"/>
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                            <Setter TargetName="RenameBox" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="TitleText" Property="Visibility" Value="Hidden"/>
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>

@@ -210,6 +210,46 @@
                 </StackPanel>
             </ui:CardControl>
 
+            <ui:CardControl Icon="{ui:SymbolIcon Keyboard24}" Margin="0,0,0,4">
+                <ui:CardControl.Header>
+                    <StackPanel Orientation="Vertical">
+                        <TextBlock Text="Typing Sounds" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
+                        <TextBlock Text="Keyboard sounds as you type, from a preset or a Mechvibes sound pack" FontSize="12" Opacity="0.5" TextWrapping="Wrap" MaxWidth="320" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <StackPanel Orientation="Horizontal">
+                    <ui:Button Icon="{ui:SymbolIcon Play24}" ToolTip="Preview" Margin="0,0,12,0" Click="PreviewTypingSound_Click" />
+                    <ui:ToggleSwitch x:Name="TypingSoundToggle" Click="TypingSetting_Changed" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <ui:CardControl Icon="{ui:SymbolIcon MusicNote224}" Margin="0,0,0,4">
+                <ui:CardControl.Header>
+                    <StackPanel Orientation="Vertical">
+                        <TextBlock Text="Typing Sound Pack" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
+                        <TextBlock Text="Mechvibes packs on this PC are listed too. Import adds one from its config.json or a .zip" FontSize="12" Opacity="0.5" TextWrapping="Wrap" MaxWidth="300" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <StackPanel Orientation="Horizontal">
+                    <ComboBox x:Name="TypingPackBox" Width="230" MaxDropDownHeight="420" Margin="0,0,8,0" SelectionChanged="TypingPack_Changed" />
+                    <ui:Button Icon="{ui:SymbolIcon ArrowImport24}" ToolTip="Import a Mechvibes pack" Click="ImportTypingPack_Click" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <ui:CardControl Icon="{ui:SymbolIcon Speaker224}" Margin="0,0,0,4">
+                <ui:CardControl.Header>
+                    <StackPanel Orientation="Vertical">
+                        <TextBlock Text="Typing Sound Volume" FontSize="14" FontWeight="Medium" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <CheckBox x:Name="TypingInTasksBox" Content="In tasks" Margin="0,0,16,0" Click="TypingSetting_Changed" />
+                            <CheckBox x:Name="TypingInNotesBox" Content="In sticky notes" Click="TypingSetting_Changed" />
+                        </StackPanel>
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <Slider x:Name="TypingVolumeSlider" Width="170" Minimum="0" Maximum="100" VerticalAlignment="Center"
+                        ValueChanged="TypingVolume_Changed" PreviewMouseLeftButtonUp="TypingVolume_Released" />
+            </ui:CardControl>
+
         </StackPanel>
     </ScrollViewer>
 </Page>

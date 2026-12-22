@@ -20,7 +20,7 @@ namespace TasksBar
             InitializeComponent();
 
 
-            this.WindowBackdropType = AppConfig.Settings.UseAcrylic ? WindowBackdropType.Acrylic : WindowBackdropType.Mica;
+            Services.Themes.ApplyBackdrop(this, reset: false);
 
 
             // This safely selects the first item and loads the page

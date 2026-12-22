@@ -45,23 +45,9 @@ namespace TasksBar
             InitializeComponent();
             SetupTrayIcon();
 
-            // 2. Now that the window exists, apply the theme to it!
-            if (AppConfig.Settings.AppTheme == 1)
-                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Light);
-            else if (AppConfig.Settings.AppTheme == 2)
-                Wpf.Ui.Appearance.ApplicationThemeManager.Apply(Wpf.Ui.Appearance.ApplicationTheme.Dark);
-            else
-            {
-                // Only use the System default and the System Watcher if they chose option 0
-                Wpf.Ui.Appearance.ApplicationThemeManager.ApplySystemTheme();
-                Wpf.Ui.Appearance.SystemThemeWatcher.Watch(this);
-            }
-
-            // Always apply the Windows Accent Color
-            Wpf.Ui.Appearance.ApplicationAccentColorManager.ApplySystemAccent();
-
-            // Apply loaded settings to the window
-            this.WindowBackdropType = AppConfig.Settings.UseAcrylic ? WindowBackdropType.Acrylic : WindowBackdropType.Mica;
+            // 2. Now that the window exists, apply the theme (with its accent colour) and backdrop
+            Services.Themes.ApplyTheme(this);
+            Services.Themes.ApplyBackdrop(this, reset: false);
             this.Topmost = AppConfig.Settings.StayOnTop;
             _currentPosition = AppConfig.Settings.Position;
 
@@ -79,8 +65,10 @@ namespace TasksBar
                 task => !task.IsCompleted && !string.IsNullOrWhiteSpace(task.Title) && (IsSaved(task) || !Services.Sync.TaskSync.IsEnabled),
                 OnTaskReordered);
             TasksListView.PreviewKeyDown += TasksListView_PreviewKeyDown;
+            SetUpDragToList();
             _reorder.DragEnded += () =>
             {
+                HideListRail();
                 // A refresh that arrived mid-drag was held back so the list didn't change under the pointer
                 if (_refreshAfterDrag)
                 {
@@ -101,6 +89,7 @@ namespace TasksBar
                     new StickyNoteWindow(note).Show();
                 }
 
+                Services.TypingSounds.Initialize();
                 Services.HotkeyManager.Initialize();
                 ApplyTaskbarWidget();
 
@@ -1159,36 +1148,39 @@ namespace TasksBar
                     }
                 };
 
-                // "Move to..." fetches the lists only when its submenu opens, so newly created lists always show up
+                // "Move to..." opens the lists as a menu of their own at the mouse, instead of a submenu:
+                // near the screen's edge a submenu opened up and to the left, and reaching it meant crossing
+                // the other items, which closed it. The lists are fetched each time, so new lists show up.
                 var moveItem = new System.Windows.Controls.MenuItem { Header = "Move to..." };
-                moveItem.Items.Add(new System.Windows.Controls.MenuItem { Header = "Loading...", IsEnabled = false });
 
                 if (btn.Tag is TaskItem taskToMove)
                 {
                     // A new task that hasn't been saved yet has nothing to move
                     moveItem.IsEnabled = taskToMove.Id != null && (!Services.Sync.TaskSync.IsEnabled || (IsSaved(taskToMove) && _backend != null));
 
-                    bool listsLoaded = false;
-                    moveItem.SubmenuOpened += async (s, args) =>
+                    moveItem.Click += async (s, args) =>
                     {
-                        if (args.OriginalSource != moveItem || listsLoaded) return;
-                        listsLoaded = true;
+                        menu.IsOpen = false;
 
+                        // Filled before it opens, so Windows places it for its full size and keeps it on screen
                         var targets = await GetMoveTargetListsAsync();
-                        moveItem.Items.Clear();
-
+                        var listMenu = new System.Windows.Controls.ContextMenu
+                        {
+                            Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint,
+                        };
                         if (targets.Count == 0)
+                            listMenu.Items.Add(new System.Windows.Controls.MenuItem { Header = "No other lists", IsEnabled = false });
+                        else
                         {
-                            moveItem.Items.Add(new System.Windows.Controls.MenuItem { Header = "No other lists", IsEnabled = false });
-                            return;
+                            listMenu.Items.Add(new System.Windows.Controls.MenuItem { Header = "Move to", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+                            foreach (var (listId, listTitle) in targets)
+                            {
+                                var listItem = new System.Windows.Controls.MenuItem { Header = listTitle };
+                                listItem.Click += async (s2, args2) => await MoveTaskToList(taskToMove, listId, listTitle);
+                                listMenu.Items.Add(listItem);
+                            }
                         }
-
-                        foreach (var (listId, listTitle) in targets)
-                        {
-                            var listItem = new System.Windows.Controls.MenuItem { Header = listTitle };
-                            listItem.Click += async (s2, args2) => await MoveTaskToList(taskToMove, listId, listTitle);
-                            moveItem.Items.Add(listItem);
-                        }
+                        listMenu.IsOpen = true;
                     };
                 }
 
@@ -1394,6 +1386,311 @@ namespace TasksBar
             menu.IsOpen = true;
         }
 
+        // --- DRAG A TASK TO ANOTHER LIST ---
+        // While a task is dragged, the window widens to show the other lists' names beside the tasks
+        // (on the side toward the middle of the screen); dropping the task on one moves it there.
+
+        private List<(string Id, string Title)>? _dropTargets;   // last lists seen, so the names show instantly
+        private string? _dropTargetsFor;                         // the list that was shown when they were fetched
+        private DateTime _dropTargetsAt;
+        private bool _loadingDropTargets;
+        private System.Windows.Controls.Border? _hoverDropTarget;
+
+        private bool _railShown;
+        private bool _railOnLeft;
+        private double _railRestoreLeft, _railRestoreWidth;
+        private System.Windows.Threading.DispatcherTimer? _railHideTimer;
+
+        private void SetUpDragToList()
+        {
+            _reorder.CanMoveToList = task => task.Id != null && (!Services.Sync.TaskSync.IsEnabled || (IsSaved(task) && _backend != null));
+            _reorder.DragStarted += task =>
+            {
+                if (_reorder.CanMoveToList?.Invoke(task) != true) return;
+                ShowListRail();
+                _ = LoadDropTargetsAsync();
+            };
+            _reorder.IsOverListTargets = IsOverListRail;
+            _reorder.ListModeHover = HoverDropTarget;
+            _reorder.ListModeDrop = DropOnList;
+            _reorder.ListModeEnded += () =>
+            {
+                if (_hoverDropTarget != null) SetDropTargetHover(_hoverDropTarget, false);
+                _hoverDropTarget = null;
+            };
+
+            // Fetched ahead of time, so the names are there the moment a drag starts
+            this.Activated += (s, e) =>
+            {
+                if (DateTime.Now - _dropTargetsAt > TimeSpan.FromMinutes(2) || _dropTargetsFor != AppConfig.Settings.SelectedListId)
+                    _ = LoadDropTargetsAsync();
+            };
+        }
+
+        private async Task LoadDropTargetsAsync()
+        {
+            if (_loadingDropTargets) return;
+            _loadingDropTargets = true;
+            try
+            {
+                string listId = AppConfig.Settings.SelectedListId;
+                var lists = await GetMoveTargetListsAsync();
+                // A failed fetch comes back empty: keep the lists we already had
+                if (lists.Count == 0 && Services.Sync.TaskSync.IsEnabled && _dropTargets?.Count > 0 && _dropTargetsFor == listId) return;
+                bool changed = _dropTargets == null || _dropTargetsFor != listId || !_dropTargets.SequenceEqual(lists);
+                _dropTargets = lists;
+                _dropTargetsFor = listId;
+                _dropTargetsAt = DateTime.Now;
+                if (_railShown && changed) FillDropTargets();
+            }
+            finally { _loadingDropTargets = false; }
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+
+        private const double RailWidth = 170;
+        private NativeRect _railBaseRect;          // the window without the names, in pixels
+        private double _railScale = 1;
+        private double _railFrom, _railTo, _railWidthNow;
+        private TimeSpan _railDuration;
+        private readonly Stopwatch _railClock = new Stopwatch();
+        private bool _railAnimating;
+        private Action? _railDone;
+
+        private void ShowListRail()
+        {
+            _railHideTimer?.Stop();
+            if (_railShown)
+            {
+                // Was sliding back in: slide out again from where it is
+                AnimateRail(RailWidth, TimeSpan.FromMilliseconds(220), null);
+                return;
+            }
+
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out _railBaseRect)) return;
+            _railShown = true;
+            _railScale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+            _railRestoreLeft = Left;
+            _railRestoreWidth = Width;
+
+            FillDropTargets();
+            ListDropScroll.ScrollToTop();
+
+            // Toward the middle of the screen, where there's room
+            var area = System.Windows.Forms.Screen.FromHandle(hwnd).WorkingArea;
+            _railOnLeft = (_railBaseRect.Left + _railBaseRect.Right) / 2.0 > area.Left + area.Width / 2.0;
+
+            System.Windows.Controls.Grid.SetColumn(ListRail, _railOnLeft ? 0 : 2);
+            ListRail.BorderThickness = _railOnLeft ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
+            // The names stay against the tasks, so widening uncovers them as if sliding out from behind
+            ListRailContent.HorizontalAlignment = _railOnLeft ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            ListRail.Width = 0;
+            _railWidthNow = 0;
+            ListRail.Visibility = Visibility.Visible;
+            // While it slides, the window's size comes from the frames below rather than from WPF
+            Width = double.NaN;
+
+            AnimateRail(RailWidth, TimeSpan.FromMilliseconds(220), null);
+        }
+
+        // After the dropped card has finished landing (or shrinking into a list)
+        private void HideListRail()
+        {
+            if (!_railShown) return;
+            if (_railHideTimer == null)
+            {
+                _railHideTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+                _railHideTimer.Tick += (s, e) =>
+                {
+                    _railHideTimer.Stop();
+                    if (!_railShown || _reorder.IsDragging) return;
+                    _hoverDropTarget = null;
+                    AnimateRail(0, TimeSpan.FromMilliseconds(240), () =>
+                    {
+                        _railShown = false;
+                        ListRail.Visibility = Visibility.Collapsed;
+                        // Exactly back where it was
+                        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                        if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out var now))
+                            SetWindowPos(hwnd, IntPtr.Zero, _railBaseRect.Left, now.Top, _railBaseRect.Right - _railBaseRect.Left, now.Bottom - now.Top, 0x0004 | 0x0010);
+                        Width = _railRestoreWidth;
+                        Left = _railRestoreLeft;
+                    });
+                };
+            }
+            _railHideTimer.Stop();
+            _railHideTimer.Start();
+        }
+
+        // The window's width is animated a frame at a time, growing (or shrinking) on the names' side
+        private void AnimateRail(double to, TimeSpan duration, Action? done)
+        {
+            _railFrom = _railWidthNow;
+            _railTo = to;
+            _railDuration = duration;
+            _railDone = done;
+            _railClock.Restart();
+            if (!_railAnimating)
+            {
+                _railAnimating = true;
+                System.Windows.Media.CompositionTarget.Rendering += OnRailFrame;
+            }
+        }
+
+        private void OnRailFrame(object? sender, EventArgs e)
+        {
+            double t = Math.Min(1, _railClock.Elapsed.TotalMilliseconds / _railDuration.TotalMilliseconds);
+            // Out: quick start, gentle stop. In: gentle both ends
+            double eased = _railTo > _railFrom
+                ? 1 - Math.Pow(1 - t, 3)
+                : (t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2);
+            SetRailWidth(_railFrom + (_railTo - _railFrom) * eased);
+
+            if (t >= 1)
+            {
+                System.Windows.Media.CompositionTarget.Rendering -= OnRailFrame;
+                _railAnimating = false;
+                var done = _railDone;
+                _railDone = null;
+                done?.Invoke();
+            }
+        }
+
+        private void SetRailWidth(double width)
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var now)) return;
+
+            // Whole pixels, so the tasks' edge doesn't wobble as the window grows on the other side
+            int extra = (int)Math.Round(width * _railScale);
+            int left = _railOnLeft ? _railBaseRect.Left - extra : _railBaseRect.Left;
+            int fullWidth = _railBaseRect.Right - _railBaseRect.Left + extra;
+
+            _railWidthNow = width;
+            ListRail.Width = extra / _railScale;
+            ListRailContent.Opacity = Math.Min(1, width / RailWidth * 1.6);
+
+            const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+            SetWindowPos(hwnd, IntPtr.Zero, left, now.Top, fullWidth, now.Bottom - now.Top, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+
+        // Over the names, or past them at the window's edge
+        private bool IsOverListRail(Point layerPoint)
+        {
+            if (!_railShown || ListRail.ActualWidth <= 0) return false;
+            var p = DragLayer.TranslatePoint(layerPoint, ListRail);
+            return _railOnLeft ? p.X <= ListRail.ActualWidth : p.X >= 0;
+        }
+
+        private void FillDropTargets()
+        {
+            ListDropTargets.Children.Clear();
+            _hoverDropTarget = null;
+
+            var targets = _dropTargetsFor == AppConfig.Settings.SelectedListId ? _dropTargets : null;
+            if (targets == null || targets.Count == 0)
+            {
+                var message = new System.Windows.Controls.TextBlock
+                {
+                    Text = targets == null ? "Loading lists..." : "No other lists",
+                    FontSize = 13,
+                    Margin = new Thickness(2, 4, 0, 0)
+                };
+                message.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+                ListDropTargets.Children.Add(message);
+                return;
+            }
+
+            foreach (var target in targets)
+            {
+                var text = new System.Windows.Controls.TextBlock
+                {
+                    Text = target.Title,
+                    FontSize = 13,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                text.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+                var chip = new System.Windows.Controls.Border
+                {
+                    Tag = target,
+                    Child = text,
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 0, 4),
+                    BorderThickness = new Thickness(1),
+                    RenderTransformOrigin = new Point(0.5, 0.5),
+                    RenderTransform = new System.Windows.Media.ScaleTransform(1, 1)
+                };
+                chip.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ControlFillColorDefaultBrush");
+                chip.SetResourceReference(System.Windows.Controls.Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+                ListDropTargets.Children.Add(chip);
+            }
+        }
+
+        private System.Windows.Controls.Border? DropTargetAt(Point layerPoint)
+        {
+            if (!_railShown) return null;
+
+            // Lists scrolled out of view don't count
+            var inScroll = DragLayer.TranslatePoint(layerPoint, ListDropScroll);
+            if (inScroll.X < 0 || inScroll.Y < 0 || inScroll.X > ListDropScroll.ActualWidth || inScroll.Y > ListDropScroll.ActualHeight) return null;
+
+            foreach (var chip in ListDropTargets.Children.OfType<System.Windows.Controls.Border>())
+            {
+                var p = DragLayer.TranslatePoint(layerPoint, chip);
+                if (p.X >= 0 && p.Y >= 0 && p.X <= chip.ActualWidth && p.Y <= chip.ActualHeight) return chip;
+            }
+            return null;
+        }
+
+        private void HoverDropTarget(Point layerPoint)
+        {
+            var chip = DropTargetAt(layerPoint);
+            if (chip != _hoverDropTarget)
+            {
+                if (_hoverDropTarget != null) SetDropTargetHover(_hoverDropTarget, false);
+                _hoverDropTarget = chip;
+                if (chip != null) SetDropTargetHover(chip, true);
+            }
+
+            // Near the top or bottom, scroll to the lists that don't fit
+            var inScroll = DragLayer.TranslatePoint(layerPoint, ListDropScroll);
+            if (inScroll.X >= 0 && inScroll.X <= ListDropScroll.ActualWidth)
+            {
+                if (inScroll.Y < 24) ListDropScroll.ScrollToVerticalOffset(ListDropScroll.VerticalOffset - 12);
+                else if (inScroll.Y > ListDropScroll.ActualHeight - 24) ListDropScroll.ScrollToVerticalOffset(ListDropScroll.VerticalOffset + 12);
+            }
+        }
+
+        private static void SetDropTargetHover(System.Windows.Controls.Border chip, bool hover)
+        {
+            chip.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, hover ? "AccentFillColorDefaultBrush" : "ControlFillColorDefaultBrush");
+            if (chip.Child is System.Windows.Controls.TextBlock text)
+                text.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, hover ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush");
+            if (chip.RenderTransform is System.Windows.Media.ScaleTransform scale)
+            {
+                var grow = new System.Windows.Media.Animation.DoubleAnimation(hover ? 1.04 : 1, TimeSpan.FromMilliseconds(120));
+                scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, grow);
+                scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, grow);
+            }
+        }
+
+        private Point? DropOnList(TaskItem task, Point layerPoint)
+        {
+            if (DropTargetAt(layerPoint) is not System.Windows.Controls.Border chip || chip.Tag is not ValueTuple<string, string> target) return null;
+            var centre = chip.TranslatePoint(new Point(chip.ActualWidth / 2, chip.ActualHeight / 2), DragLayer);
+            _ = MoveTaskToList(task, target.Item1, target.Item2);
+            return centre;
+        }
+
         // Every list except the one being shown (and the hidden sticky notes list)
         private async Task<List<(string Id, string Title)>> GetMoveTargetListsAsync()
         {
@@ -1433,6 +1730,14 @@ namespace TasksBar
             string sourceListId = AppConfig.Settings.SelectedListId;
             bool moved = false;
 
+            // Leaves the list right away (it comes back if the move fails), so a dropped task doesn't linger
+            int index = MyTasks.IndexOf(task);
+            if (index >= 0)
+            {
+                task.PropertyChanged -= OnTaskPropertyChanged;
+                MyTasks.Remove(task);
+            }
+
             if (Services.Sync.TaskSync.IsEnabled)
             {
                 var backend = _backend;
@@ -1459,13 +1764,22 @@ namespace TasksBar
                 moved = true;
             }
 
-            if (!moved) return;
-
             // The list may have changed while the request was running
-            if (AppConfig.Settings.SelectedListId == sourceListId && MyTasks.Contains(task))
+            bool sameList = AppConfig.Settings.SelectedListId == sourceListId;
+            if (!moved)
             {
-                task.PropertyChanged -= OnTaskPropertyChanged;
-                MyTasks.Remove(task);
+                if (index >= 0 && sameList && !MyTasks.Contains(task))
+                {
+                    MyTasks.Insert(Math.Min(index, MyTasks.Count), task);
+                    task.PropertyChanged += OnTaskPropertyChanged;
+                }
+                return;
+            }
+
+            if (sameList)
+            {
+                // A refresh during the request may have brought it back
+                if (MyTasks.Remove(task)) task.PropertyChanged -= OnTaskPropertyChanged;
                 if (!Services.Sync.TaskSync.IsEnabled)
                 {
                     LocalDataManager.SaveTasks(MyTasks, sourceListId);
@@ -1495,7 +1809,7 @@ namespace TasksBar
 
             _settingsWindow.Closed += async (s, args) =>
             {
-                this.WindowBackdropType = AppConfig.Settings.UseAcrylic ? WindowBackdropType.Acrylic : WindowBackdropType.Mica;
+                Services.Themes.ApplyBackdrop(this);
                 this.Topmost = AppConfig.Settings.StayOnTop;
                 _currentPosition = AppConfig.Settings.Position;
                 UpdatePinIcon();
@@ -1620,10 +1934,7 @@ namespace TasksBar
             // Sometimes it "forgets" to redraw it when focus returns. 
             // Toggling to None and back instantly forces the DWM to redraw the blur!
 
-            var expectedBackdrop = AppConfig.Settings.UseAcrylic ? WindowBackdropType.Acrylic : WindowBackdropType.Mica;
-
-            this.WindowBackdropType = WindowBackdropType.None;
-            this.WindowBackdropType = expectedBackdrop;
+            Services.Themes.ApplyBackdrop(this);
         }
         private bool _anchoredToTaskbar;
 

@@ -20,7 +20,28 @@
         </ResourceDictionary>
     </ui:FluentWindow.Resources>
 
-    <Grid Margin="12,12,12,6" Background="Transparent" MouseLeftButtonDown="RootGrid_MouseDown">
+    <!-- The window widens while a task is dragged, to show the other lists beside the tasks (see SetUpDragToList) -->
+    <Grid>
+    <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- Comes first, so the dragged card is drawn over it -->
+    <!-- Its width grows from 0 as the window widens, uncovering the names (see AnimateRail) -->
+    <Border x:Name="ListRail" Grid.Column="0" Width="0" Visibility="Collapsed" ClipToBounds="True"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
+        <DockPanel x:Name="ListRailContent" Width="151" HorizontalAlignment="Right" Margin="10,14,8,10">
+            <TextBlock DockPanel.Dock="Top" Text="Move to" FontSize="13" FontWeight="SemiBold" Margin="4,0,0,10"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <ScrollViewer x:Name="ListDropScroll" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="ListDropTargets"/>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+
+    <Grid Grid.Column="1" Margin="12,12,12,6" Background="Transparent" MouseLeftButtonDown="RootGrid_MouseDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -559,5 +580,6 @@
             </Grid>
         </Grid>
 
+    </Grid>
     </Grid>
 </ui:FluentWindow>

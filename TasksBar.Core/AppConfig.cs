@@ -42,9 +42,12 @@ namespace TasksBar
         public bool LaunchOnStartup { get; set; } = false;
 
 
-        // 0 = System Default, 1 = Light, 2 = Dark
+        // 0 = System Default, 1 = Light, 2 = Dark. Windows adds colour themes after these (TasksBar/Services/Themes.cs)
 
         public int AppTheme { get; set; } = 0;
+
+        // Windows: 0 = Mica, 1 = Mica Alt, 2 = Acrylic, 3 = Solid; -1 = not chosen yet, which follows UseAcrylic
+        public int Backdrop { get; set; } = -1;
 
         public string SelectedListId { get; set; } = "@default";
 
@@ -58,6 +61,13 @@ namespace TasksBar
         public string HoverSoundPath { get; set; } = "";
         public bool EnableClickSound { get; set; } = false;
         public string ClickSoundPath { get; set; } = "";
+
+        // Typing sounds (Windows): a TasksBar preset or a Mechvibes pack, see TypingSoundPacks
+        public bool EnableTypingSounds { get; set; } = false;
+        public string TypingSoundPack { get; set; } = "preset:thock";
+        public int TypingSoundVolume { get; set; } = 50;
+        public bool TypingSoundsInTasks { get; set; } = true;
+        public bool TypingSoundsInNotes { get; set; } = true;
 
         // Sticky notes mirrored to a hidden Google Tasks list (only while Google sync is on)
         public bool SyncStickyNotes { get; set; } = true;

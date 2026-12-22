@@ -63,7 +63,7 @@ namespace TasksBar
         public NotesListWindow()
         {
             InitializeComponent();
-            WindowBackdropType = AppConfig.Settings.UseAcrylic ? WindowBackdropType.Acrylic : WindowBackdropType.Mica;
+            Services.Themes.ApplyBackdrop(this, reset: false);
 
             var openNotes = new HashSet<StickyNoteModel>(Application.Current.Windows.OfType<StickyNoteWindow>().Select(w => w.GetModel()));
             _rows = LocalDataManager.ActiveNotes

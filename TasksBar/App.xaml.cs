@@ -68,13 +68,7 @@ namespace TasksBar
 
         private static void ReapplyBackdrops()
         {
-            var expected = AppConfig.Settings.UseAcrylic ? Wpf.Ui.Controls.WindowBackdropType.Acrylic : Wpf.Ui.Controls.WindowBackdropType.Mica;
-            foreach (var window in Current.Windows.OfType<Wpf.Ui.Controls.FluentWindow>())
-            {
-                window.WindowBackdropType = Wpf.Ui.Controls.WindowBackdropType.None;
-                window.WindowBackdropType = expected;
-                if (window is StickyNoteWindow note) note.UpdateInkColor();
-            }
+            TasksBar.Services.Themes.RefreshAll();
         }
 
         /// <summary>

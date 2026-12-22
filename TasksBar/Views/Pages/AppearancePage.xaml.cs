@@ -3,6 +3,8 @@
 using System.Windows;
 
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
 using Wpf.Ui.Appearance;
 
@@ -16,6 +18,36 @@ namespace TasksBar
     public partial class AppearancePage : Page
 
     {
+        // A theme in the list: a swatch of its background with its accent colour, then its name
+        private static ComboBoxItem ThemeItem(Services.ThemePreset preset)
+        {
+            Brush background, accent;
+            if (preset.Mode == null)
+            {
+                // Half light, half dark
+                background = new LinearGradientBrush(new GradientStopCollection
+                {
+                    new GradientStop(Color.FromRgb(0xF3, 0xF3, 0xF3), 0), new GradientStop(Color.FromRgb(0xF3, 0xF3, 0xF3), 0.5),
+                    new GradientStop(Color.FromRgb(0x20, 0x20, 0x20), 0.5), new GradientStop(Color.FromRgb(0x20, 0x20, 0x20), 1),
+                }, 45);
+            }
+            else
+            {
+                var baseColor = preset.Mode == ApplicationTheme.Dark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3);
+                background = new SolidColorBrush(preset.Tint ?? baseColor);
+            }
+            accent = preset.Accent is Color a ? new SolidColorBrush(a) : Application.Current.TryFindResource("SystemAccentColorPrimaryBrush") as Brush ?? new SolidColorBrush(Color.FromRgb(0x00, 0x78, 0xD4));
+
+            var swatch = new Grid { Width = 18, Height = 18, Margin = new Thickness(0, 0, 10, 0) };
+            swatch.Children.Add(new Ellipse { Fill = background, Stroke = new SolidColorBrush(Color.FromArgb(0x60, 0x80, 0x80, 0x80)), StrokeThickness = 1 });
+            swatch.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = accent });
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(swatch);
+            row.Children.Add(new System.Windows.Controls.TextBlock { Text = preset.Name, VerticalAlignment = VerticalAlignment.Center });
+            return new ComboBoxItem { Content = row };
+        }
+
 
         private bool _isLoaded = false;
 
@@ -29,9 +61,10 @@ namespace TasksBar
 
             // Load visual settings
 
-            AcrylicToggle.IsChecked = AppConfig.Settings.UseAcrylic;
-
-            ThemeComboBox.SelectedIndex = AppConfig.Settings.AppTheme;
+            foreach (var preset in Services.Themes.All) ThemeComboBox.Items.Add(ThemeItem(preset));
+            ThemeComboBox.SelectedIndex = System.Array.IndexOf(Services.Themes.All, Services.Themes.Current);
+            foreach (var name in Services.Themes.BackdropNames) BackdropComboBox.Items.Add(new ComboBoxItem { Content = name });
+            BackdropComboBox.SelectedIndex = Services.Themes.BackdropSetting;
 
 
             // Load layout settings
@@ -56,15 +89,11 @@ namespace TasksBar
 
 
             int oldTheme = AppConfig.Settings.AppTheme;
-
-            bool oldAcrylic = AppConfig.Settings.UseAcrylic;
-
+            int oldBackdrop = Services.Themes.BackdropSetting;
 
             // Save visual settings
-
-            AppConfig.Settings.UseAcrylic = AcrylicToggle.IsChecked == true;
-
             AppConfig.Settings.AppTheme = ThemeComboBox.SelectedIndex;
+            Services.Themes.BackdropSetting = BackdropComboBox.SelectedIndex;
 
 
             // Save layout settings
@@ -77,41 +106,10 @@ namespace TasksBar
             AppConfig.Settings.ShowInTaskbar = TaskbarToggle.IsChecked == true;
 
 
-            // Apply Theme instantly
-
-            if (oldTheme != AppConfig.Settings.AppTheme)
-
-            {
-
-                if (AppConfig.Settings.AppTheme == 1) ApplicationThemeManager.Apply(ApplicationTheme.Light);
-
-                else if (AppConfig.Settings.AppTheme == 2) ApplicationThemeManager.Apply(ApplicationTheme.Dark);
-
-                else ApplicationThemeManager.ApplySystemTheme();
-
-            }
-
-
-            // Apply Backdrop instantly
-
-            if (oldTheme != AppConfig.Settings.AppTheme || oldAcrylic != AppConfig.Settings.UseAcrylic)
-            {
-                var newBackdrop = AppConfig.Settings.UseAcrylic ? WindowBackdropType.Acrylic : WindowBackdropType.Mica;
-                foreach (Window window in Application.Current.Windows)
-                {
-                    if (window is FluentWindow fluentWindow)
-                    {
-                        fluentWindow.WindowBackdropType = WindowBackdropType.None;
-                        fluentWindow.WindowBackdropType = newBackdrop;
-                    }
-
-                    // THE NEW FIX: Force all open sticky notes to instantly repaint their drawings!
-                    if (window is StickyNoteWindow stickyNote)
-                    {
-                        stickyNote.UpdateInkColor();
-                    }
-                }
-            }
+            // Apply instantly
+            var flyout = Application.Current.Windows.OfType<TasksFlyoutWindow>().FirstOrDefault();
+            if (oldTheme != AppConfig.Settings.AppTheme && flyout != null) Services.Themes.ApplyTheme(flyout);
+            else if (oldTheme != AppConfig.Settings.AppTheme || oldBackdrop != Services.Themes.BackdropSetting) Services.Themes.RefreshAll();
 
 
             AppConfig.Save();

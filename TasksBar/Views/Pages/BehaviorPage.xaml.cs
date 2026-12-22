@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
@@ -23,6 +24,7 @@ namespace TasksBar
             HoverSoundToggle.IsChecked = AppConfig.Settings.EnableHoverSound;
             ClickSoundToggle.IsChecked = AppConfig.Settings.EnableClickSound;
             UpdateSoundFileLabels();
+            LoadTypingSoundSettings();
             UpdateHotkeyBoxes();
             // Never leave the shortcuts suspended if settings closes mid-recording
             Unloaded += (s, e) => Services.HotkeyManager.Apply();
@@ -316,6 +318,110 @@ namespace TasksBar
         private void PreviewClickSound_Click(object sender, RoutedEventArgs e)
         {
             Services.TaskSoundPlayer.Preview(AppConfig.Settings.ClickSoundPath);
+        }
+
+        // --- TYPING SOUNDS ---
+
+        private void LoadTypingSoundSettings()
+        {
+            TypingSoundToggle.IsChecked = AppConfig.Settings.EnableTypingSounds;
+            TypingInTasksBox.IsChecked = AppConfig.Settings.TypingSoundsInTasks;
+            TypingInNotesBox.IsChecked = AppConfig.Settings.TypingSoundsInNotes;
+            TypingVolumeSlider.Value = AppConfig.Settings.TypingSoundVolume;
+            FillTypingPacks();
+        }
+
+        private bool _fillingPacks;
+
+        private void FillTypingPacks()
+        {
+            _fillingPacks = true;
+            try
+            {
+                TypingPackBox.Items.Clear();
+                string? group = null;
+                foreach (var pack in Services.TypingSoundPacks.List())
+                {
+                    if (pack.Group != group)
+                    {
+                        group = pack.Group;
+                        if (group != "TasksBar")
+                            TypingPackBox.Items.Add(new ComboBoxItem { Content = group == "Mechvibes" ? "From Mechvibes" : "Imported", IsEnabled = false, FontWeight = FontWeights.SemiBold, FontSize = 12 });
+                    }
+                    var item = new ComboBoxItem { Content = pack.Name, Tag = pack.Id };
+                    TypingPackBox.Items.Add(item);
+                    if (pack.Id == AppConfig.Settings.TypingSoundPack) TypingPackBox.SelectedItem = item;
+                }
+                // The saved pack is gone (Mechvibes uninstalled, say): show the default
+                if (TypingPackBox.SelectedItem == null)
+                    TypingPackBox.SelectedItem = TypingPackBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (i.Tag as string) == Services.TypingSoundPacks.DefaultId);
+            }
+            finally { _fillingPacks = false; }
+        }
+
+        private void TypingSetting_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            AppConfig.Settings.EnableTypingSounds = TypingSoundToggle.IsChecked == true;
+            AppConfig.Settings.TypingSoundsInTasks = TypingInTasksBox.IsChecked == true;
+            AppConfig.Settings.TypingSoundsInNotes = TypingInNotesBox.IsChecked == true;
+            AppConfig.Save();
+            Services.TypingSounds.SettingsChanged();
+        }
+
+        private void TypingPack_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || _fillingPacks || TypingPackBox.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+            AppConfig.Settings.TypingSoundPack = id;
+            AppConfig.Save();
+            Services.TypingSounds.SettingsChanged();
+            Services.TypingSounds.PlayPreview();
+        }
+
+        private void TypingVolume_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!_isLoaded) return;
+            AppConfig.Settings.TypingSoundVolume = (int)Math.Round(TypingVolumeSlider.Value);
+        }
+
+        // Saved, and heard, once the slider is let go
+        private void TypingVolume_Released(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (!_isLoaded) return;
+            AppConfig.Save();
+            Services.TypingSounds.PlayPreview();
+        }
+
+        private void PreviewTypingSound_Click(object sender, RoutedEventArgs e) => Services.TypingSounds.PlayPreview();
+
+        private void ImportTypingPack_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import a Mechvibes sound pack",
+                Filter = "Mechvibes sound pack (config.json or .zip)|config.json;*.zip",
+                CheckFileExists = true
+            };
+            string custom = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "mechvibes_custom");
+            if (System.IO.Directory.Exists(custom)) dialog.InitialDirectory = custom;
+            if (dialog.ShowDialog() != true) return;
+
+            try
+            {
+                string id = Services.TypingSoundPacks.Import(dialog.FileName);
+                AppConfig.Settings.TypingSoundPack = id;
+                AppConfig.Settings.EnableTypingSounds = true;
+                TypingSoundToggle.IsChecked = true;
+                AppConfig.Save();
+                FillTypingPacks();
+                Services.TypingSounds.SettingsChanged();
+                Services.TypingSounds.PlayPreview();
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show($"Couldn't import this sound pack.\n\n{ex.Message}", "TasksBar",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private void Setting_Changed(object sender, RoutedEventArgs e)

@@ -205,7 +205,7 @@ namespace TasksBar
             // The app-wide theme is applied once by the flyout (and by Settings when it changes).
             // Re-applying it here reloaded every theme resource and knocked the backdrop off the
             // other open windows, so a note only sets its own backdrop.
-            this.WindowBackdropType = AppConfig.Settings.UseAcrylic ? WindowBackdropType.Acrylic : WindowBackdropType.Mica;
+            Services.Themes.ApplyBackdrop(this, reset: false);
         }
 
         private void ModeButton_Click(object sender, RoutedEventArgs e)
